@@ -108,80 +108,95 @@ export class LiveSmmProviderClient implements SmmProviderClient {
       }
     }
 
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+    const maxGatewayRetries = 2;
+    let attempt = 0;
 
-    let response: Response;
-    try {
-      response = await this.fetchImpl(this.apiUrl, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/x-www-form-urlencoded",
-          Accept: "application/json",
-        },
-        body: body.toString(),
-        signal: controller.signal,
-        cache: "no-store",
-      });
-    } catch (err) {
-      clearTimeout(timer);
-      if (err instanceof Error && err.name === "AbortError") {
+    while (true) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+
+      let response: Response;
+      try {
+        response = await this.fetchImpl(this.apiUrl, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/x-www-form-urlencoded",
+            Accept: "application/json",
+          },
+          body: body.toString(),
+          signal: controller.signal,
+          cache: "no-store",
+        });
+      } catch (err) {
+        clearTimeout(timer);
+        if (err instanceof Error && err.name === "AbortError") {
+          throw new SmmProviderError(
+            `${this.providerLabel} request timed out before a response was received.`,
+            "TIMEOUT",
+            { isUncertain: true }
+          );
+        }
         throw new SmmProviderError(
-          `${this.providerLabel} request timed out before a response was received.`,
-          "TIMEOUT",
+          `Network error communicating with ${this.providerLabel}: ${sanitizeMessage(err)}`,
+          "UNCERTAIN_RESPONSE",
           { isUncertain: true }
         );
+      } finally {
+        clearTimeout(timer);
       }
-      throw new SmmProviderError(
-        `Network error communicating with ${this.providerLabel}: ${sanitizeMessage(err)}`,
-        "UNCERTAIN_RESPONSE",
-        { isUncertain: true }
-      );
-    } finally {
-      clearTimeout(timer);
-    }
 
-    let rawText: string;
-    try {
-      rawText = await response.text();
-    } catch (err) {
-      throw new SmmProviderError(
-        `Failed to read ${this.providerLabel} response: ${sanitizeMessage(err)}`,
-        "UNCERTAIN_RESPONSE",
-        { isUncertain: true, httpStatus: response.status }
-      );
-    }
+      let rawText: string;
+      try {
+        rawText = await response.text();
+      } catch (err) {
+        throw new SmmProviderError(
+          `Failed to read ${this.providerLabel} response: ${sanitizeMessage(err)}`,
+          "UNCERTAIN_RESPONSE",
+          { isUncertain: true, httpStatus: response.status }
+        );
+      }
 
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(rawText);
-    } catch {
-      throw new SmmProviderError(
-        `${this.providerLabel} returned non-JSON response (HTTP ${response.status}).`,
-        "UNCERTAIN_RESPONSE",
-        { isUncertain: true, httpStatus: response.status }
-      );
-    }
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(rawText);
+      } catch {
+        // Auto-retry transient gateway errors (HTTP 502/503) where the edge proxy
+        // failed before returning JSON from the upstream panel.
+        if (
+          (response.status === 502 || response.status === 503) &&
+          attempt < maxGatewayRetries
+        ) {
+          attempt += 1;
+          await new Promise((resolve) => setTimeout(resolve, attempt * 1500));
+          continue;
+        }
+        throw new SmmProviderError(
+          `${this.providerLabel} returned non-JSON response (HTTP ${response.status}).`,
+          "UNCERTAIN_RESPONSE",
+          { isUncertain: true, httpStatus: response.status }
+        );
+      }
 
-    if (
-      parsed &&
-      typeof parsed === "object" &&
-      !Array.isArray(parsed) &&
-      "error" in parsed &&
-      typeof (parsed as { error?: unknown }).error === "string"
-    ) {
-      throw classifyProviderError((parsed as { error: string }).error, this.providerLabel);
-    }
+      if (
+        parsed &&
+        typeof parsed === "object" &&
+        !Array.isArray(parsed) &&
+        "error" in parsed &&
+        typeof (parsed as { error?: unknown }).error === "string"
+      ) {
+        throw classifyProviderError((parsed as { error: string }).error, this.providerLabel);
+      }
 
-    if (!response.ok) {
-      throw new SmmProviderError(
-        `${this.providerLabel} returned HTTP ${response.status}.`,
-        "PROVIDER_ERROR",
-        { isUncertain: response.status >= 500, httpStatus: response.status }
-      );
-    }
+      if (!response.ok) {
+        throw new SmmProviderError(
+          `${this.providerLabel} returned HTTP ${response.status}.`,
+          "PROVIDER_ERROR",
+          { isUncertain: response.status >= 500, httpStatus: response.status }
+        );
+      }
 
-    return parsed as T;
+      return parsed as T;
+    }
   }
 
   async getServices(): Promise<SmmServiceItem[]> {

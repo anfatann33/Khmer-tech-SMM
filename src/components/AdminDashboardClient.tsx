@@ -16,6 +16,7 @@ import {
   ArrowRightLeft,
   CreditCard,
   Headphones,
+  Mail,
 } from "lucide-react";
 import type { Dictionary, Locale } from "@/lib/i18n/dictionaries";
 import type {
@@ -364,6 +365,22 @@ export function AdminDashboardClient({
     }
   }
 
+  async function handleTestEmail() {
+    setBusyKey("test-email");
+    setBanner(null);
+    try {
+      const res = await fetch("/api/admin/test-email", { method: "POST" });
+      const data = await res.json();
+      if (!res.ok) {
+        setBanner({ type: "error", text: data.error || "Test email failed." });
+      } else {
+        setBanner({ type: "ok", text: data.message || "Test email sent!" });
+      }
+    } finally {
+      setBusyKey(null);
+    }
+  }
+
   async function handleBatchRefresh() {
     setBusyKey("batch-refresh");
     setBanner(null);
@@ -650,6 +667,15 @@ export function AdminDashboardClient({
           >
             <PlugZap className="w-4 h-4 text-teal-700" />
             {busyKey === "test-conn" ? t.admin.testing : t.admin.testConnection}
+          </button>
+          <button
+            type="button"
+            disabled={busyKey !== null}
+            onClick={handleTestEmail}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-800 hover:bg-slate-50 cursor-pointer"
+          >
+            <Mail className="w-4 h-4 text-indigo-600" />
+            {busyKey === "test-email" ? "Sending..." : "Test Email"}
           </button>
           <button
             type="button"

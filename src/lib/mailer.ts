@@ -34,12 +34,23 @@ export interface TopUpEmailParams {
   newBalance: string;
 }
 
-export function isSmtpConfigured(): boolean {
-  return Boolean(
+export type EmailProviderKind = "BREVO_API" | "RESEND_API" | "SMTP" | "NONE";
+
+export function getConfiguredEmailProvider(): EmailProviderKind {
+  if (process.env.BREVO_API_KEY?.trim()) return "BREVO_API";
+  if (process.env.RESEND_API_KEY?.trim()) return "RESEND_API";
+  if (
     process.env.SMTP_HOST?.trim() &&
-      process.env.SMTP_USER?.trim() &&
-      process.env.SMTP_PASS?.trim()
-  );
+    process.env.SMTP_USER?.trim() &&
+    process.env.SMTP_PASS?.trim()
+  ) {
+    return "SMTP";
+  }
+  return "NONE";
+}
+
+export function isSmtpConfigured(): boolean {
+  return getConfiguredEmailProvider() !== "NONE";
 }
 
 function getBaseUrl(): string {
@@ -54,6 +65,123 @@ function escapeHtml(value: string): string {
     .replace(/"/g, "&quot;");
 }
 
+function parseFromHeader(
+  rawFrom: string | undefined,
+  brand: string
+): { name: string; email: string; formatted: string } {
+  const trimmed = rawFrom?.trim() || "";
+  const angleMatch = trimmed.match(/^(.+?)\s*<([^>]+)>$/);
+  if (angleMatch) {
+    const name = angleMatch[1].replace(/^["']|["']$/g, "").trim() || brand;
+    const email = angleMatch[2].trim();
+    return { name, email, formatted: `${name} <${email}>` };
+  }
+  if (trimmed.includes("@")) {
+    return { name: brand, email: trimmed, formatted: `${brand} <${trimmed}>` };
+  }
+  const fallbackEmail =
+    process.env.SMTP_USER?.trim() ||
+    process.env.ADMIN_BOOTSTRAP_EMAIL?.trim() ||
+    "noreply@khmertechsmm.store";
+  return {
+    name: brand,
+    email: fallbackEmail,
+    formatted: `${brand} <${fallbackEmail}>`,
+  };
+}
+
+async function sendViaBrevoApi(params: {
+  senderName: string;
+  senderEmail: string;
+  to: string;
+  subject: string;
+  html: string;
+  text: string;
+}): Promise<void> {
+  const apiKey = process.env.BREVO_API_KEY!.trim();
+  const res = await fetch("https://api.brevo.com/v3/smtp/email", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Accept: "application/json",
+      "api-key": apiKey,
+    },
+    body: JSON.stringify({
+      sender: { name: params.senderName, email: params.senderEmail },
+      to: [{ email: params.to }],
+      subject: params.subject,
+      htmlContent: params.html,
+      textContent: params.text,
+    }),
+    cache: "no-store",
+  });
+
+  if (!res.ok) {
+    const detail = await res.text().catch(() => "");
+    throw new Error(`Brevo API HTTP ${res.status}: ${detail.slice(0, 200)}`);
+  }
+}
+
+async function sendViaResendApi(params: {
+  from: string;
+  to: string;
+  subject: string;
+  html: string;
+  text: string;
+}): Promise<void> {
+  const apiKey = process.env.RESEND_API_KEY!.trim();
+  const res = await fetch("https://api.resend.com/emails", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${apiKey}`,
+    },
+    body: JSON.stringify({
+      from: params.from,
+      to: [params.to],
+      subject: params.subject,
+      html: params.html,
+      text: params.text,
+    }),
+    cache: "no-store",
+  });
+
+  if (!res.ok) {
+    const detail = await res.text().catch(() => "");
+    throw new Error(`Resend API HTTP ${res.status}: ${detail.slice(0, 200)}`);
+  }
+}
+
+async function sendViaSmtp(params: {
+  from: string;
+  to: string;
+  subject: string;
+  html: string;
+  text: string;
+}): Promise<void> {
+  const port = Number.parseInt(process.env.SMTP_PORT || "587", 10) || 587;
+  const transporter = nodemailer.createTransport({
+    host: process.env.SMTP_HOST,
+    port,
+    secure: port === 465,
+    connectionTimeout: 10_000,
+    greetingTimeout: 10_000,
+    socketTimeout: 15_000,
+    auth: {
+      user: process.env.SMTP_USER,
+      pass: process.env.SMTP_PASS,
+    },
+  });
+
+  await transporter.sendMail({
+    from: params.from,
+    to: params.to,
+    subject: params.subject,
+    text: params.text,
+    html: params.html,
+  });
+}
+
 async function sendBrandedCardEmail(params: {
   to: string;
   brandName?: string;
@@ -64,18 +192,23 @@ async function sendBrandedCardEmail(params: {
   buttonUrl: string;
   logEvent: string;
   logMeta?: Record<string, unknown>;
-}): Promise<{ sent: boolean; reason?: string }> {
-  if (!isSmtpConfigured()) {
-    safeLog("info", `${params.logEvent}_skipped_no_smtp`, {
+}): Promise<{ sent: boolean; provider: EmailProviderKind; reason?: string }> {
+  const provider = getConfiguredEmailProvider();
+  if (provider === "NONE") {
+    safeLog("info", `${params.logEvent}_skipped_no_email_provider`, {
       to: params.to,
       ...params.logMeta,
     });
-    return { sent: false, reason: "SMTP_NOT_CONFIGURED" };
+    return {
+      sent: false,
+      provider,
+      reason:
+        "Email is not configured yet. Add BREVO_API_KEY (recommended on Railway) or RESEND_API_KEY in Railway Variables.",
+    };
   }
 
   const brand = params.brandName?.trim() || "Khmer Tech SMM";
-  const from = process.env.SMTP_FROM?.trim() || `${brand} <${process.env.SMTP_USER}>`;
-  const port = Number.parseInt(process.env.SMTP_PORT || "587", 10) || 587;
+  const sender = parseFromHeader(process.env.SMTP_FROM, brand);
   const greeting = params.greeting || "Hello,";
 
   const bodyHtml = params.lines
@@ -116,46 +249,54 @@ async function sendBrandedCardEmail(params: {
   ].join("\n");
 
   try {
-    const transporter = nodemailer.createTransport({
-      host: process.env.SMTP_HOST,
-      port,
-      secure: port === 465,
-      auth: {
-        user: process.env.SMTP_USER,
-        pass: process.env.SMTP_PASS,
-      },
-    });
-
-    await transporter.sendMail({
-      from,
-      to: params.to,
-      subject: params.subject,
-      text,
-      html,
-    });
+    if (provider === "BREVO_API") {
+      await sendViaBrevoApi({
+        senderName: sender.name,
+        senderEmail: sender.email,
+        to: params.to,
+        subject: params.subject,
+        html,
+        text,
+      });
+    } else if (provider === "RESEND_API") {
+      await sendViaResendApi({
+        from: sender.formatted,
+        to: params.to,
+        subject: params.subject,
+        html,
+        text,
+      });
+    } else {
+      await sendViaSmtp({
+        from: sender.formatted,
+        to: params.to,
+        subject: params.subject,
+        html,
+        text,
+      });
+    }
 
     safeLog("info", `${params.logEvent}_sent`, {
       to: params.to,
+      provider,
       ...params.logMeta,
     });
-    return { sent: true };
+    return { sent: true, provider };
   } catch (err) {
+    const cleanErr = sanitizeMessage(err);
     safeLog("warn", `${params.logEvent}_failed`, {
       to: params.to,
+      provider,
       ...params.logMeta,
-      error: sanitizeMessage(err),
+      error: cleanErr,
     });
-    return { sent: false, reason: sanitizeMessage(err) };
+    return { sent: false, provider, reason: cleanErr };
   }
 }
 
-/**
- * Sends a clean transactional "New message" email notification matching the
- * Support Ticket email format with a direct "View message" button.
- */
 export async function sendTicketNotificationEmail(
   params: TicketEmailParams
-): Promise<{ sent: boolean; reason?: string }> {
+): Promise<{ sent: boolean; provider: EmailProviderKind; reason?: string }> {
   const ticketUrl = `${getBaseUrl()}/support?ticket=${encodeURIComponent(params.ticketId)}`;
   return sendBrandedCardEmail({
     to: params.to,
@@ -172,12 +313,9 @@ export async function sendTicketNotificationEmail(
   });
 }
 
-/**
- * Sends a welcome email automatically when a new client signs up (Email or Google).
- */
 export async function sendWelcomeEmail(
   params: WelcomeEmailParams
-): Promise<{ sent: boolean; reason?: string }> {
+): Promise<{ sent: boolean; provider: EmailProviderKind; reason?: string }> {
   const brand = params.brandName || "Khmer Tech SMM";
   const dashboardUrl = `${getBaseUrl()}/new-order`;
   return sendBrandedCardEmail({
@@ -196,12 +334,9 @@ export async function sendWelcomeEmail(
   });
 }
 
-/**
- * Sends an automatic order confirmation email when a client places an order.
- */
 export async function sendOrderCreatedEmail(
   params: OrderEmailParams
-): Promise<{ sent: boolean; reason?: string }> {
+): Promise<{ sent: boolean; provider: EmailProviderKind; reason?: string }> {
   const orderUrl = `${getBaseUrl()}/orders/${encodeURIComponent(params.orderId)}`;
   return sendBrandedCardEmail({
     to: params.to,
@@ -220,12 +355,9 @@ export async function sendOrderCreatedEmail(
   });
 }
 
-/**
- * Sends an automatic payment receipt email when a wallet top-up is confirmed.
- */
 export async function sendTopUpApprovedEmail(
   params: TopUpEmailParams
-): Promise<{ sent: boolean; reason?: string }> {
+): Promise<{ sent: boolean; provider: EmailProviderKind; reason?: string }> {
   const fundsUrl = `${getBaseUrl()}/add-funds`;
   return sendBrandedCardEmail({
     to: params.to,
@@ -240,5 +372,24 @@ export async function sendTopUpApprovedEmail(
     buttonUrl: fundsUrl,
     logEvent: "topup_email",
     logMeta: { amount: params.amount, currency: params.currency },
+  });
+}
+
+export async function sendTestEmail(params: {
+  to: string;
+  brandName?: string;
+}): Promise<{ sent: boolean; provider: EmailProviderKind; reason?: string }> {
+  const brand = params.brandName || "Khmer Tech SMM";
+  return sendBrandedCardEmail({
+    to: params.to,
+    brandName: brand,
+    subject: `Test Email — ${brand}`,
+    lines: [
+      "Your automatic client email notifications are configured and working properly.",
+      "Customers will now automatically receive emails when they sign up, add funds, place orders, or report an order issue.",
+    ],
+    buttonLabel: "Open Dashboard",
+    buttonUrl: `${getBaseUrl()}/admin`,
+    logEvent: "test_email",
   });
 }
