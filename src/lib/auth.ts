@@ -88,8 +88,14 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
 
         const existing = await prisma.user.findUnique({
           where: { email },
-          select: { id: true },
+          select: { id: true, role: true },
         });
+
+        const bootstrapAdminEmail = (process.env.ADMIN_BOOTSTRAP_EMAIL || "")
+          .trim()
+          .toLowerCase();
+        const shouldBeAdmin =
+          Boolean(bootstrapAdminEmail) && email === bootstrapAdminEmail;
 
         if (!existing) {
           const displayName =
@@ -99,12 +105,17 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
               email,
               name: displayName.slice(0, 80),
               passwordHash: `oauth-google:${crypto.randomBytes(24).toString("hex")}`,
-              role: "CUSTOMER",
+              role: shouldBeAdmin ? "ADMIN" : "CUSTOMER",
             },
           });
           void sendWelcomeEmail({
             to: email,
             name: displayName.slice(0, 80),
+          });
+        } else if (shouldBeAdmin && existing.role !== "ADMIN") {
+          await prisma.user.update({
+            where: { id: existing.id },
+            data: { role: "ADMIN" },
           });
         }
       }
