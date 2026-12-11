@@ -101,6 +101,10 @@ export const dictionaries = {
       noAccount: "Don't have an account?",
       haveAccount: "Already have an account?",
       demoHint: "Demo Customer: customer@khmertech.local / DemoCustomer123!",
+      continueWithGoogle: "Continue with Google",
+      signUpWithGoogle: "Sign up with Google (Gmail)",
+      orWithEmail: "or continue with email",
+      googleNotConfigured: "Google Sign-In is not configured yet. Please add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in server settings.",
     },
     admin: {
       title: "Admin Console",
@@ -231,6 +235,10 @@ export const dictionaries = {
       noAccount: "មិនទាន់មានគណនីមែនទេ?",
       haveAccount: "មានគណនីរួចហើយមែនទេ?",
       demoHint: "គណនីសាកល្បង៖ customer@khmertech.local / DemoCustomer123!",
+      continueWithGoogle: "ចូលដោយប្រើ Google (Gmail)",
+      signUpWithGoogle: "ចុះឈ្មោះដោយប្រើ Google (Gmail)",
+      orWithEmail: "ឬបន្តដោយប្រើអ៊ីមែល",
+      googleNotConfigured: "ការចូលដោយ Google មិនទាន់បានកំណត់នៅឡើយទេ។ សូមបន្ថែម GOOGLE_CLIENT_ID និង GOOGLE_CLIENT_SECRET ក្នុង Railway Variables។",
     },
     admin: {
       title: "ផ្ទាំងគ្រប់គ្រង Admin",

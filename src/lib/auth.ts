@@ -1,5 +1,7 @@
+import crypto from "node:crypto";
 import NextAuth from "next-auth";
 import Credentials from "next-auth/providers/credentials";
+import Google from "next-auth/providers/google";
 import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
@@ -9,6 +11,22 @@ const loginSchema = z.object({
   email: z.string().trim().email(),
   password: z.string().min(1),
 });
+
+export function isGoogleAuthConfigured(): boolean {
+  return Boolean(
+    process.env.GOOGLE_CLIENT_ID?.trim() &&
+      process.env.GOOGLE_CLIENT_SECRET?.trim()
+  );
+}
+
+const googleProvider = isGoogleAuthConfigured()
+  ? [
+      Google({
+        clientId: process.env.GOOGLE_CLIENT_ID!.trim(),
+        clientSecret: process.env.GOOGLE_CLIENT_SECRET!.trim(),
+      }),
+    ]
+  : [];
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
   session: {
@@ -20,6 +38,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
   },
   trustHost: true,
   providers: [
+    ...googleProvider,
     Credentials({
       name: "Email and Password",
       credentials: {
@@ -42,7 +61,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           },
         });
 
-        if (!user) return null;
+        if (!user || !user.passwordHash.startsWith("$2")) return null;
 
         const valid = await bcrypt.compare(parsed.data.password, user.passwordHash);
         if (!valid) return null;
@@ -57,8 +76,48 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     }),
   ],
   callbacks: {
-    async jwt({ token, user }) {
-      if (user) {
+    async signIn({ user, account, profile }) {
+      if (account?.provider === "google") {
+        const email = user.email?.trim().toLowerCase();
+        if (!email) return false;
+
+        const emailVerified = (profile as { email_verified?: boolean } | undefined)
+          ?.email_verified;
+        if (emailVerified === false) return false;
+
+        const existing = await prisma.user.findUnique({
+          where: { email },
+          select: { id: true },
+        });
+
+        if (!existing) {
+          const displayName =
+            user.name?.trim() || email.split("@")[0] || "Customer";
+          await prisma.user.create({
+            data: {
+              email,
+              name: displayName.slice(0, 80),
+              passwordHash: `oauth-google:${crypto.randomBytes(24).toString("hex")}`,
+              role: "CUSTOMER",
+            },
+          });
+        }
+      }
+      return true;
+    },
+    async jwt({ token, user, account }) {
+      if (account?.provider === "google" && user?.email) {
+        const dbUser = await prisma.user.findUnique({
+          where: { email: user.email.trim().toLowerCase() },
+          select: { id: true, role: true, name: true, email: true },
+        });
+        if (dbUser) {
+          token.id = dbUser.id;
+          token.role = dbUser.role;
+          token.name = dbUser.name;
+          token.email = dbUser.email;
+        }
+      } else if (user) {
         token.id = user.id;
         token.role = (user as { role?: UserRole }).role ?? "CUSTOMER";
       }
