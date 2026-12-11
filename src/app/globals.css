@@ -1,0 +1,22 @@
+@import "tailwindcss";
+
+@theme inline {
+  --font-sans: var(--font-jakarta), var(--font-khmer), system-ui, -apple-system, sans-serif;
+  --font-khmer: var(--font-khmer), system-ui, sans-serif;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  background-color: #f8fafc;
+  color: #0f172a;
+  font-family: var(--font-jakarta), var(--font-khmer), system-ui, -apple-system, sans-serif;
+  line-height: 1.6;
+}
+
+html[lang="km"] body {
+  font-family: var(--font-khmer), var(--font-jakarta), system-ui, sans-serif;
+  line-height: 1.8;
+}

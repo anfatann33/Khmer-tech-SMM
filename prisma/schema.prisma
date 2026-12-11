@@ -1,0 +1,265 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  CUSTOMER
+  ADMIN
+}
+
+enum PricingUnit {
+  PER_1000
+  PER_PACKAGE
+}
+
+enum PaymentStatus {
+  PENDING_REVIEW
+  CONFIRMED
+  REJECTED
+  REFUNDED
+}
+
+enum FulfillmentStatus {
+  AWAITING_PAYMENT
+  READY_TO_SUBMIT
+  SUBMITTING
+  PENDING
+  IN_PROGRESS
+  PROCESSING
+  COMPLETED
+  PARTIAL
+  CANCELED
+  CANCEL_PENDING
+  FAILED
+  NEEDS_REVIEW
+}
+
+enum ProviderMode {
+  DEMO
+  LIVE
+}
+
+enum SmmProvider {
+  SMMFOLLOWS
+  SMMGEN
+}
+
+enum CancelStatus {
+  NONE
+  PENDING
+  CONFIRMED
+  REJECTED
+}
+
+enum TopUpStatus {
+  PENDING_REVIEW
+  APPROVED
+  REJECTED
+}
+
+enum TicketStatus {
+  OPEN
+  ANSWERED
+  CLOSED
+}
+
+model User {
+  id              String           @id @default(cuid())
+  email           String           @unique
+  name            String
+  passwordHash    String
+  role            UserRole         @default(CUSTOMER)
+  locale          String           @default("en")
+  walletBalance   Decimal          @default(0.0000) @db.Decimal(18, 4)
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+  orders          Order[]
+  auditLogs       AdminAuditLog[]
+  walletTopUps    WalletTopUp[]
+  supportTickets  SupportTicket[]
+  supportMessages SupportMessage[]
+}
+
+model StoreSettings {
+  id                    String      @id @default("default")
+  brandName             String      @default("Khmer Tech SMM")
+  activeProvider        SmmProvider @default(SMMFOLLOWS)
+  smmgenActivatedAt     DateTime?
+  defaultMarkupPercent  Decimal     @default(35.0000) @db.Decimal(10, 4)
+  currency              String      @default("USD")
+  paymentInstructionsEn String      @default("Transfer via ABA Pay / KHQR or Wing and enter your transaction reference ID below. Our team reviews payments promptly.")
+  paymentInstructionsKm String      @default("សូមផ្ទេរប្រាក់តាម ABA Pay / KHQR ឬ Wing រួចបញ្ចូលលេខយោងប្រតិបត្តិការខាងក្រោម។ ក្រុមការងារយើងនឹងពិនិត្យ និងអនុម័តយ៉ាងឆាប់រហ័ស។")
+  khqrBakongAccountId   String?
+  khqrMerchantName      String      @default("Khmer Tech SMM")
+  khqrMerchantCity      String      @default("Phnom Penh")
+  lastProviderSyncAt    DateTime?
+  updatedAt             DateTime    @updatedAt
+}
+
+model Service {
+  id                  String      @id @default(cuid())
+  provider            SmmProvider @default(SMMFOLLOWS)
+  providerServiceId   Int
+  providerName        String
+  customName          String?
+  customDescriptionEn String?
+  customDescriptionKm String?
+  platform            String      @default("Other")
+  providerCategory    String
+  customCategory      String?
+  type                String      @default("Default")
+  pricingUnit         PricingUnit @default(PER_1000)
+  isTypeSupported     Boolean     @default(true)
+  providerRate        Decimal     @db.Decimal(18, 6)
+  customRetailPrice   Decimal?    @db.Decimal(18, 6)
+  minQuantity         Int
+  maxQuantity         Int
+  supportsRefill      Boolean     @default(false)
+  supportsCancel      Boolean     @default(false)
+  isActive            Boolean     @default(false)
+  isProviderAvailable Boolean     @default(true)
+  lastSyncedAt        DateTime?
+  createdAt           DateTime    @default(now())
+  updatedAt           DateTime    @updatedAt
+  orders              Order[]
+
+  @@unique([provider, providerServiceId])
+  @@index([provider, isActive, isProviderAvailable])
+  @@index([platform, isActive, isProviderAvailable])
+  @@index([providerCategory])
+}
+
+model Order {
+  id                         String            @id @default(cuid())
+  orderNumber                String            @unique
+  checkoutToken              String            @unique
+  userId                     String
+  user                       User              @relation(fields: [userId], references: [id], onDelete: Restrict)
+  serviceId                  String
+  service                    Service           @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+
+  // Immutable price & service snapshots taken at checkout
+  serviceNameSnapshot        String
+  serviceTypeSnapshot        String
+  pricingUnitSnapshot        PricingUnit
+  unitRetailPriceSnapshot    Decimal           @db.Decimal(18, 6)
+  unitWholesalePriceSnapshot Decimal           @db.Decimal(18, 6)
+  retailTotal                Decimal           @db.Decimal(18, 4)
+  estimatedWholesaleTotal    Decimal           @db.Decimal(18, 4)
+  currency                   String            @default("USD")
+  supportsRefillSnapshot     Boolean           @default(false)
+  supportsCancelSnapshot     Boolean           @default(false)
+
+  // Customer order inputs
+  targetLink                 String
+  quantity                   Int
+  commentsText               String?
+
+  // Manual payment workflow (separate from fulfillment)
+  paymentStatus              PaymentStatus     @default(PENDING_REVIEW)
+  paymentMethod              String            @default("KHQR / Bank Transfer")
+  paymentReference           String
+  paymentNotes               String?
+  paymentReviewedAt          DateTime?
+  paymentReviewedById        String?
+
+  // Fulfillment workflow (separate from payment)
+  provider                   SmmProvider       @default(SMMFOLLOWS)
+  fulfillmentStatus          FulfillmentStatus @default(AWAITING_PAYMENT)
+  submissionClaimId          String?           @unique
+  submissionAttemptedAt      DateTime?
+  providerMode               ProviderMode      @default(DEMO)
+  providerOrderId            String?
+  providerStatusRaw          String?
+  providerCharge             Decimal?          @db.Decimal(18, 6)
+  providerCurrency           String?
+  startCount                 Int?
+  remains                    Int?
+  lastStatusSyncAt           DateTime?
+  lastError                  String?
+  needsAdminReview           Boolean           @default(false)
+  reviewReason               String?
+
+  // Refill & Cancel tracking
+  providerRefillId           String?
+  refillStatus               String?
+  cancelRequestedAt          DateTime?
+  cancelStatus               CancelStatus      @default(NONE)
+
+  createdAt                  DateTime          @default(now())
+  updatedAt                  DateTime          @updatedAt
+
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([paymentStatus, fulfillmentStatus])
+  @@index([needsAdminReview])
+  @@index([provider, providerOrderId])
+}
+
+model AdminAuditLog {
+  id          String   @id @default(cuid())
+  adminId     String
+  admin       User     @relation(fields: [adminId], references: [id], onDelete: Restrict)
+  action      String
+  entityType  String
+  entityId    String?
+  detailsJson String?
+  createdAt   DateTime @default(now())
+
+  @@index([createdAt(sort: Desc)])
+  @@index([entityType, entityId])
+}
+
+model WalletTopUp {
+  id               String      @id @default(cuid())
+  userId           String
+  user             User        @relation(fields: [userId], references: [id], onDelete: Restrict)
+  amount           Decimal     @db.Decimal(18, 4)
+  currency         String      @default("USD")
+  paymentMethod    String      @default("ABA Pay / KHQR")
+  paymentReference String
+  khqrMd5          String?
+  notes            String?
+  status           TopUpStatus @default(PENDING_REVIEW)
+  reviewedAt       DateTime?
+  reviewedById     String?
+  createdAt        DateTime    @default(now())
+  updatedAt        DateTime    @updatedAt
+
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([status, createdAt(sort: Desc)])
+}
+
+model SupportTicket {
+  id           String           @id @default(cuid())
+  ticketNumber String           @unique
+  userId       String
+  user         User             @relation(fields: [userId], references: [id], onDelete: Restrict)
+  orderNumber  String?
+  category     String           @default("Order")
+  subject      String
+  status       TicketStatus     @default(OPEN)
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+  messages     SupportMessage[]
+
+  @@index([userId, updatedAt(sort: Desc)])
+  @@index([status, updatedAt(sort: Desc)])
+}
+
+model SupportMessage {
+  id         String        @id @default(cuid())
+  ticketId   String
+  ticket     SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  senderId   String
+  sender     User          @relation(fields: [senderId], references: [id], onDelete: Restrict)
+  senderRole UserRole
+  body       String
+  createdAt  DateTime      @default(now())
+
+  @@index([ticketId, createdAt(sort: Asc)])
+}

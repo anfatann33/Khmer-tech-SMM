@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200">
+  <defs>
+    <clipPath id="circleClip">
+      <circle cx="100" cy="100" r="98" />
+    </clipPath>
+    <linearGradient id="hoodieGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#e11d48" />
+      <stop offset="100%" stop-color="#9f1239" />
+    </linearGradient>
+    <linearGradient id="skinGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#fde4cf" />
+      <stop offset="100%" stop-color="#f7c8a4" />
+    </linearGradient>
+  </defs>
+
+  <g clip-path="url(#circleClip)">
+    <!-- Clean white background -->
+    <rect width="200" height="200" fill="#ffffff" />
+
+    <!-- Red hoodie shoulders -->
+    <path d="M26 205 C32 162, 62 146, 100 146 C138 146, 168 162, 174 205 Z" fill="url(#hoodieGrad)" />
+    <!-- Hoodie collar & drawstrings -->
+    <path d="M72 148 Q100 172 128 148 L122 166 Q100 182 78 166 Z" fill="#be123c" />
+    <line x1="88" y1="168" x2="86" y2="196" stroke="#fda4af" stroke-width="3" stroke-linecap="round" />
+    <line x1="112" y1="168" x2="114" y2="196" stroke="#fda4af" stroke-width="3" stroke-linecap="round" />
+
+    <!-- Neck -->
+    <rect x="85" y="130" width="30" height="26" rx="10" fill="#efb892" />
+
+    <!-- Headphone band -->
+    <path d="M44 102 C44 42, 156 42, 156 102" fill="none" stroke="#1e293b" stroke-width="11" stroke-linecap="round" />
+    <path d="M52 96 C52 50, 148 50, 148 96" fill="none" stroke="#b91c1c" stroke-width="4" stroke-linecap="round" />
+
+    <!-- Left & right ears -->
+    <ellipse cx="58" cy="104" rx="8" ry="13" fill="#f5c29b" />
+    <ellipse cx="142" cy="104" rx="8" ry="13" fill="#f5c29b" />
+
+    <!-- Headphone earcups -->
+    <rect x="38" y="84" width="18" height="40" rx="8" fill="#1e293b" />
+    <rect x="42" y="90" width="6" height="28" rx="3" fill="#475569" />
+    <rect x="144" y="84" width="18" height="40" rx="8" fill="#1e293b" />
+    <rect x="152" y="90" width="6" height="28" rx="3" fill="#475569" />
+
+    <!-- Face -->
+    <path d="M60 88 C60 58, 140 58, 140 88 L138 112 C136 134, 118 146, 100 146 C82 146, 64 134, 62 112 Z" fill="url(#skinGrad)" />
+
+    <!-- Stylish dark hair -->
+    <path d="M56 88 C54 56, 74 38, 102 38 C130 38, 146 56, 144 88 C136 74, 126 64, 114 66 C100 68, 88 58, 72 68 C64 72, 60 80, 56 88 Z" fill="#18181b" />
+    <path d="M74 44 C92 34, 120 38, 134 54 C122 48, 102 48, 82 54 Z" fill="#27272a" />
+
+    <!-- Eyebrows -->
+    <path d="M70 84 Q82 80 92 84" fill="none" stroke="#18181b" stroke-width="3" stroke-linecap="round" />
+    <path d="M108 84 Q118 80 130 84" fill="none" stroke="#18181b" stroke-width="3" stroke-linecap="round" />
+
+    <!-- Cool dark sunglasses -->
+    <rect x="64" y="88" width="32" height="21" rx="6" fill="#111827" />
+    <rect x="104" y="88" width="32" height="21" rx="6" fill="#111827" />
+    <rect x="94" y="93" width="12" height="4" rx="2" fill="#111827" />
+    <line x1="60" y1="94" x2="66" y2="94" stroke="#111827" stroke-width="3" />
+    <line x1="134" y1="94" x2="140" y2="94" stroke="#111827" stroke-width="3" />
+    <!-- Subtle lens glare & red accent -->
+    <path d="M69 92 L78 92 L72 104 L67 104 Z" fill="#ffffff" opacity="0.14" />
+    <path d="M109 92 L118 92 L112 104 L107 104 Z" fill="#ffffff" opacity="0.14" />
+    <rect x="66" y="93" width="6" height="5" rx="1" fill="#dc2626" />
+
+    <!-- Nose & subtle mouth -->
+    <path d="M100 107 L98 117 L102 117" fill="none" stroke="#dfa67f" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+    <path d="M91 127 Q100 132 109 127" fill="none" stroke="#d48c6a" stroke-width="2.5" stroke-linecap="round" />
+  </g>
+</svg>

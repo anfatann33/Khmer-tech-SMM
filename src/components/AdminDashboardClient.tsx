@@ -1,0 +1,1559 @@
+"use client";
+
+import { useState } from "react";
+import {
+  RefreshCw,
+  CheckCircle2,
+  XCircle,
+  AlertTriangle,
+  Wallet,
+  Settings,
+  Layers,
+  ClipboardList,
+  Activity,
+  PlugZap,
+  Save,
+  ArrowRightLeft,
+  CreditCard,
+  Headphones,
+} from "lucide-react";
+import type { Dictionary, Locale } from "@/lib/i18n/dictionaries";
+import type {
+  FulfillmentStatus,
+  PaymentStatus,
+  PricingUnit,
+  SmmProvider,
+} from "@prisma/client";
+import { formatMoney } from "@/lib/pricing";
+import { formatPhnomPenhDateTime } from "@/lib/datetime";
+import { FulfillmentStatusBadge, PaymentStatusBadge } from "./StatusBadges";
+
+export interface AdminOrderRow {
+  id: string;
+  orderNumber: string;
+  customerName: string;
+  customerEmail: string;
+  provider: SmmProvider;
+  providerServiceId: number;
+  serviceName: string;
+  serviceType: string;
+  quantity: number;
+  targetLink: string;
+  retailTotal: string;
+  estimatedWholesaleTotal: string;
+  providerCharge: string | null;
+  currency: string;
+  paymentStatus: PaymentStatus;
+  paymentMethod: string;
+  paymentReference: string;
+  fulfillmentStatus: FulfillmentStatus;
+  providerMode: "DEMO" | "LIVE";
+  providerOrderId: string | null;
+  startCount: number | null;
+  remains: number | null;
+  needsAdminReview: boolean;
+  reviewReason: string | null;
+  lastError: string | null;
+  canRefill: boolean;
+  canCancel: boolean;
+  refillStatus: string | null;
+  cancelStatus: string;
+  createdAt: string;
+}
+
+export interface AdminServiceRow {
+  id: string;
+  provider: SmmProvider;
+  providerServiceId: number;
+  providerName: string;
+  customName: string | null;
+  customDescriptionEn: string | null;
+  customDescriptionKm: string | null;
+  platform: string;
+  providerCategory: string;
+  type: string;
+  pricingUnit: PricingUnit;
+  isTypeSupported: boolean;
+  providerRate: string;
+  customRetailPrice: string | null;
+  effectiveRetailPrice: string;
+  minQuantity: number;
+  maxQuantity: number;
+  supportsRefill: boolean;
+  supportsCancel: boolean;
+  isActive: boolean;
+  isProviderAvailable: boolean;
+}
+
+export interface AdminSettingsState {
+  brandName: string;
+  activeProvider: SmmProvider;
+  smmgenActivatedAt: string | null;
+  defaultMarkupPercent: string;
+  currency: string;
+  paymentInstructionsEn: string;
+  paymentInstructionsKm: string;
+  khqrBakongAccountId: string;
+  khqrMerchantName: string;
+  khqrMerchantCity: string;
+  lastProviderSyncAt: string | null;
+}
+
+export interface AdminAuditRow {
+  id: string;
+  action: string;
+  entityType: string;
+  entityId: string | null;
+  detailsJson: string | null;
+  adminName: string;
+  createdAt: string;
+}
+
+export interface AdminTopUpRow {
+  id: string;
+  customerName: string;
+  customerEmail: string;
+  amount: string;
+  currency: string;
+  paymentMethod: string;
+  paymentReference: string;
+  notes: string | null;
+  status: "PENDING_REVIEW" | "APPROVED" | "REJECTED";
+  createdAt: string;
+}
+
+export interface AdminTicketRow {
+  id: string;
+  ticketNumber: string;
+  customerName: string;
+  customerEmail: string;
+  category: string;
+  orderNumber: string | null;
+  subject: string;
+  status: "OPEN" | "ANSWERED" | "CLOSED";
+  createdAt: string;
+  messages: Array<{
+    id: string;
+    senderName: string;
+    senderRole: "CUSTOMER" | "ADMIN";
+    body: string;
+    createdAt: string;
+  }>;
+}
+
+interface AdminDashboardClientProps {
+  initialOrders: AdminOrderRow[];
+  initialServices: AdminServiceRow[];
+  initialSettings: AdminSettingsState;
+  initialAuditLogs: AdminAuditRow[];
+  initialTopUps: AdminTopUpRow[];
+  initialTickets: AdminTicketRow[];
+  initialBalance: { ok: boolean; balance?: string; currency?: string; error?: string };
+  providerConfig: {
+    mode: "DEMO" | "LIVE";
+    apiUrl: string;
+    hasSmmGenKey: boolean;
+    hasLegacySmmFollowsKey: boolean;
+    liveModeReady: boolean;
+  };
+  locale: Locale;
+  t: Dictionary;
+}
+
+function ProviderBadge({ provider }: { provider: SmmProvider }) {
+  return provider === "SMMGEN" ? (
+    <span className="inline-flex px-2 py-0.5 rounded text-[10px] font-bold bg-teal-50 text-teal-800 border border-teal-200">
+      SMMGen
+    </span>
+  ) : (
+    <span className="inline-flex px-2 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-600 border border-slate-200">
+      SMMFollows (Legacy)
+    </span>
+  );
+}
+
+export function AdminDashboardClient({
+  initialOrders,
+  initialServices,
+  initialSettings,
+  initialAuditLogs,
+  initialTopUps,
+  initialTickets,
+  initialBalance,
+  providerConfig,
+  locale,
+  t,
+}: AdminDashboardClientProps) {
+  const [tab, setTab] = useState<
+    "orders" | "topups" | "support" | "services" | "settings" | "audit"
+  >("orders");
+  const [topUps, setTopUps] = useState<AdminTopUpRow[]>(initialTopUps);
+  const [tickets, setTickets] = useState<AdminTicketRow[]>(initialTickets);
+  const [ticketReplies, setTicketReplies] = useState<Record<string, string>>({});
+  const [orderFilter, setOrderFilter] = useState<"all" | "pending_payment" | "review">("all");
+  const [serviceProviderFilter, setServiceProviderFilter] = useState<"ALL" | SmmProvider>("ALL");
+  const [serviceSearch, setServiceSearch] = useState("");
+  const [servicePage, setServicePage] = useState(1);
+  const SERVICES_PER_PAGE = 50;
+  const [orders, setOrders] = useState<AdminOrderRow[]>(initialOrders);
+  const [services, setServices] = useState<AdminServiceRow[]>(initialServices);
+  const [settings, setSettings] = useState<AdminSettingsState>(initialSettings);
+  const [auditLogs, setAuditLogs] = useState<AdminAuditRow[]>(initialAuditLogs);
+  const [balanceState, setBalanceState] = useState(initialBalance);
+  const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [banner, setBanner] = useState<{ type: "ok" | "error"; text: string } | null>(null);
+  const [attachIds, setAttachIds] = useState<Record<string, string>>({});
+  const [serviceDrafts, setServiceDrafts] = useState<
+    Record<string, { customName: string; customRetailPrice: string; isActive: boolean }>
+  >(() =>
+    Object.fromEntries(
+      initialServices.map((s) => [
+        s.id,
+        {
+          customName: s.customName ?? "",
+          customRetailPrice: s.customRetailPrice ?? "",
+          isActive: s.isActive,
+        },
+      ])
+    )
+  );
+
+  const pendingPaymentCount = orders.filter((o) => o.paymentStatus === "PENDING_REVIEW").length;
+  const reviewQueueCount = orders.filter(
+    (o) =>
+      o.needsAdminReview ||
+      o.fulfillmentStatus === "NEEDS_REVIEW" ||
+      o.fulfillmentStatus === "FAILED"
+  ).length;
+  const activeServiceCount = services.filter(
+    (s) =>
+      s.provider === settings.activeProvider &&
+      s.isActive &&
+      s.isProviderAvailable &&
+      s.isTypeSupported
+  ).length;
+  const smmgenTotalCount = services.filter((s) => s.provider === "SMMGEN").length;
+  const smmgenPublishedCount = services.filter(
+    (s) => s.provider === "SMMGEN" && s.isActive && s.isProviderAvailable && s.isTypeSupported
+  ).length;
+
+  const filteredOrders = orders.filter((o) => {
+    if (orderFilter === "pending_payment") return o.paymentStatus === "PENDING_REVIEW";
+    if (orderFilter === "review")
+      return (
+        o.needsAdminReview ||
+        o.fulfillmentStatus === "NEEDS_REVIEW" ||
+        o.fulfillmentStatus === "FAILED"
+      );
+    return true;
+  });
+
+  const filteredServices = services.filter((s) => {
+    if (serviceProviderFilter !== "ALL" && s.provider !== serviceProviderFilter) {
+      return false;
+    }
+    const q = serviceSearch.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      String(s.providerServiceId).includes(q) ||
+      s.providerName.toLowerCase().includes(q) ||
+      (s.customName || "").toLowerCase().includes(q) ||
+      s.providerCategory.toLowerCase().includes(q) ||
+      s.platform.toLowerCase().includes(q)
+    );
+  });
+
+  const totalServicePages = Math.max(1, Math.ceil(filteredServices.length / SERVICES_PER_PAGE));
+  const safeServicePage = Math.min(servicePage, totalServicePages);
+  const pagedServices = filteredServices.slice(
+    (safeServicePage - 1) * SERVICES_PER_PAGE,
+    safeServicePage * SERVICES_PER_PAGE
+  );
+
+  async function reloadOrdersAndAudit() {
+    const [ordRes, logRes] = await Promise.all([
+      fetch("/api/admin/orders"),
+      fetch("/api/admin/audit-logs"),
+    ]);
+    if (ordRes.ok) {
+      const data = await ordRes.json();
+      setOrders(data.orders);
+    }
+    if (logRes.ok) {
+      const data = await logRes.json();
+      setAuditLogs(data.logs);
+    }
+  }
+
+  async function reloadServices() {
+    const res = await fetch("/api/admin/services");
+    if (res.ok) {
+      const data = await res.json();
+      setServices(data.services);
+      setServiceDrafts(
+        Object.fromEntries(
+          data.services.map((s: AdminServiceRow) => [
+            s.id,
+            {
+              customName: s.customName ?? "",
+              customRetailPrice: s.customRetailPrice ?? "",
+              isActive: s.isActive,
+            },
+          ])
+        )
+      );
+    }
+  }
+
+  async function handlePaymentDecision(orderId: string, decision: "CONFIRM" | "REJECT") {
+    setBusyKey(`pay:${orderId}`);
+    setBanner(null);
+    try {
+      const res = await fetch(`/api/admin/orders/${orderId}/payment`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ decision }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setBanner({ type: "error", text: data.error || "Failed to update payment." });
+      } else if (decision === "CONFIRM" && data.fulfillment && !data.fulfillment.ok) {
+        setBanner({
+          type: "error",
+          text: `Payment confirmed, but fulfillment needs review: ${data.fulfillment.error}`,
+        });
+      } else {
+        setBanner({
+          type: "ok",
+          text:
+            decision === "CONFIRM"
+              ? `Payment confirmed and order submitted (Supplier ID: ${data.fulfillment?.providerOrderId ?? "—"}).`
+              : "Payment rejected and order canceled.",
+        });
+      }
+      await reloadOrdersAndAudit();
+    } finally {
+      setBusyKey(null);
+    }
+  }
+
+  async function handleReconcile(
+    orderId: string,
+    action: "ATTACH_PROVIDER_ID" | "RELEASE_FOR_RETRY" | "MARK_REFUNDED"
+  ) {
+    setBusyKey(`rec:${orderId}`);
+    setBanner(null);
+    try {
+      const res = await fetch(`/api/admin/orders/${orderId}/reconcile`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action,
+          providerOrderId: attachIds[orderId]?.trim() || undefined,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setBanner({ type: "error", text: data.error || "Reconciliation failed." });
+      } else {
+        setBanner({ type: "ok", text: "Order reconciliation updated." });
+      }
+      await reloadOrdersAndAudit();
+    } finally {
+      setBusyKey(null);
+    }
+  }
+
+  async function handleBatchRefresh() {
+    setBusyKey("batch-refresh");
+    setBanner(null);
+    try {
+      const res = await fetch("/api/admin/orders/batch-refresh", { method: "POST" });
+      const data = await res.json();
+      if (!res.ok) {
+        setBanner({ type: "error", text: data.error || "Batch refresh failed." });
+      } else {
+        const r = data.result;
+        setBanner({
+          type: "ok",
+          text: `Batch refresh checked ${r.checked} order(s), updated ${r.updated}, skipped legacy: ${r.skippedLegacy ?? 0}, errors: ${r.errors.length}.`,
+        });
+      }
+      await reloadOrdersAndAudit();
+    } finally {
+      setBusyKey(null);
+    }
+  }
+
+  async function handleSyncServices() {
+    setBusyKey("sync-services");
+    setBanner(null);
+    try {
+      const res = await fetch("/api/admin/services/sync", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ provider: "SMMGEN" }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setBanner({ type: "error", text: data.error || "SMMGen service sync failed." });
+      } else {
+        const s = data.summary;
+        setBanner({
+          type: "ok",
+          text: `Imported ${s.totalFromProvider} SMMGen services (${s.mode}): ${s.created} new (unpublished for review), ${s.updated} updated, ${s.markedUnavailable} marked unavailable.`,
+        });
+        setTab("services");
+        setServiceProviderFilter("SMMGEN");
+        await reloadServices();
+        await reloadOrdersAndAudit();
+      }
+    } finally {
+      setBusyKey(null);
+    }
+  }
+
+  async function handleActivateSmmGen() {
+    setBusyKey("activate-smmgen");
+    setBanner(null);
+    try {
+      const res = await fetch("/api/admin/provider/activate-smmgen", {
+        method: "POST",
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setBanner({ type: "error", text: data.error || "Failed to activate SMMGen." });
+      } else {
+        const s = data.summary;
+        setSettings((prev) => ({
+          ...prev,
+          activeProvider: "SMMGEN",
+          smmgenActivatedAt: new Date().toISOString(),
+        }));
+        setBanner({
+          type: "ok",
+          text: `SMMGen is now active for new orders! Deactivated ${s.deactivatedLegacyServices} legacy SMMFollows service(s), flagged ${s.flaggedLegacyOrders} unsubmitted legacy order(s) for review. Published SMMGen services: ${s.activeSmmGenServices}.`,
+        });
+        await reloadServices();
+        await reloadOrdersAndAudit();
+      }
+    } finally {
+      setBusyKey(null);
+    }
+  }
+
+  async function handleBulkPublish(isActive: boolean) {
+    const provider =
+      serviceProviderFilter === "SMMFOLLOWS" ? "SMMFOLLOWS" : "SMMGEN";
+    setBusyKey(isActive ? "bulk-pub" : "bulk-unpub");
+    setBanner(null);
+    try {
+      const res = await fetch("/api/admin/services/bulk", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          provider,
+          search: serviceSearch.trim() || undefined,
+          isActive,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setBanner({ type: "error", text: data.error || "Bulk update failed." });
+      } else {
+        setBanner({
+          type: "ok",
+          text: `${isActive ? "Published" : "Unpublished"} ${data.updatedCount} ${provider} service(s) for customers.`,
+        });
+        await reloadServices();
+        await reloadOrdersAndAudit();
+      }
+    } finally {
+      setBusyKey(null);
+    }
+  }
+
+  async function handleSaveService(serviceId: string) {
+    const draft = serviceDrafts[serviceId];
+    if (!draft) return;
+    setBusyKey(`svc:${serviceId}`);
+    setBanner(null);
+    try {
+      const res = await fetch(`/api/admin/services/${serviceId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          customName: draft.customName || null,
+          customRetailPrice: draft.customRetailPrice === "" ? null : draft.customRetailPrice,
+          isActive: draft.isActive,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setBanner({ type: "error", text: data.error || "Could not save service." });
+      } else {
+        setBanner({ type: "ok", text: "Service edits saved (preserved across future syncs)." });
+        await reloadServices();
+      }
+    } finally {
+      setBusyKey(null);
+    }
+  }
+
+  async function handleSaveSettings(e: React.FormEvent) {
+    e.preventDefault();
+    setBusyKey("save-settings");
+    setBanner(null);
+    try {
+      const res = await fetch("/api/admin/settings", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(settings),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setBanner({ type: "error", text: data.error || "Could not save settings." });
+      } else {
+        setSettings((prev) => ({ ...prev, ...data.settings }));
+        setBanner({ type: "ok", text: "Store settings saved." });
+        await reloadServices();
+      }
+    } finally {
+      setBusyKey(null);
+    }
+  }
+
+  async function handleTopUpDecision(topUpId: string, decision: "APPROVE" | "REJECT") {
+    setBusyKey(`topup:${topUpId}`);
+    setBanner(null);
+    try {
+      const res = await fetch(`/api/admin/topups/${topUpId}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ decision }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setBanner({ type: "error", text: data.error || "Could not update deposit." });
+      } else {
+        setBanner({
+          type: "ok",
+          text:
+            decision === "APPROVE"
+              ? `Approved! Credited $${data.amount} to customer wallet.`
+              : "Deposit request rejected.",
+        });
+        const listRes = await fetch("/api/admin/topups");
+        if (listRes.ok) {
+          const listData = await listRes.json();
+          setTopUps(listData.topUps);
+        }
+        await reloadOrdersAndAudit();
+      }
+    } finally {
+      setBusyKey(null);
+    }
+  }
+
+  async function handleTicketReply(ticketId: string) {
+    const text = (ticketReplies[ticketId] || "").trim();
+    if (!text) return;
+    setBusyKey(`tk:${ticketId}`);
+    try {
+      const res = await fetch(`/api/support/tickets/${ticketId}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ message: text }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setTickets((prev) =>
+          prev.map((tk) =>
+            tk.id === ticketId
+              ? { ...tk, status: data.status, messages: [...tk.messages, data.message] }
+              : tk
+          )
+        );
+        setTicketReplies((prev) => ({ ...prev, [ticketId]: "" }));
+        setBanner({ type: "ok", text: "Reply sent to customer." });
+      }
+    } finally {
+      setBusyKey(null);
+    }
+  }
+
+  async function handleCloseTicket(ticketId: string) {
+    setBusyKey(`tkclose:${ticketId}`);
+    try {
+      const res = await fetch(`/api/support/tickets/${ticketId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: "CLOSED" }),
+      });
+      if (res.ok) {
+        setTickets((prev) =>
+          prev.map((tk) => (tk.id === ticketId ? { ...tk, status: "CLOSED" } : tk))
+        );
+      }
+    } finally {
+      setBusyKey(null);
+    }
+  }
+
+  async function handleTestConnection() {
+    setBusyKey("test-conn");
+    setBanner(null);
+    try {
+      const res = await fetch("/api/admin/test-connection", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ provider: "SMMGEN" }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        setBalanceState({ ok: false, error: data.error || "Connection failed" });
+        setBanner({ type: "error", text: data.error || "SMMGen API connection test failed." });
+      } else {
+        setBalanceState({ ok: true, balance: data.balance, currency: data.currency });
+        setBanner({
+          type: "ok",
+          text: `SMMGen Connection OK (${data.mode} mode). Balance: ${data.balance} ${data.currency}.`,
+        });
+      }
+      await reloadOrdersAndAudit();
+    } finally {
+      setBusyKey(null);
+    }
+  }
+
+  return (
+    <div className="space-y-6">
+      {/* Header + Actions */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900">
+              {t.admin.title}
+            </h1>
+            <ProviderBadge provider={settings.activeProvider} />
+          </div>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Mode: <strong>{providerConfig.mode}</strong> · Primary API: {providerConfig.apiUrl}
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            disabled={busyKey !== null}
+            onClick={handleTestConnection}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-800 hover:bg-slate-50 cursor-pointer"
+          >
+            <PlugZap className="w-4 h-4 text-teal-700" />
+            {busyKey === "test-conn" ? t.admin.testing : t.admin.testConnection}
+          </button>
+          <button
+            type="button"
+            disabled={busyKey !== null}
+            onClick={handleSyncServices}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-teal-700 text-white text-xs font-semibold hover:bg-teal-800 cursor-pointer"
+          >
+            <RefreshCw className={`w-4 h-4 ${busyKey === "sync-services" ? "animate-spin" : ""}`} />
+            {busyKey === "sync-services" ? t.admin.syncing : t.admin.syncServices}
+          </button>
+          {settings.activeProvider !== "SMMGEN" && (
+            <button
+              type="button"
+              disabled={busyKey !== null}
+              onClick={handleActivateSmmGen}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 cursor-pointer"
+            >
+              <ArrowRightLeft className="w-4 h-4" />
+              Activate SMMGen
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Migration Callout if SMMGen not yet activated */}
+      {settings.activeProvider !== "SMMGEN" && (
+        <div className="rounded-2xl bg-teal-50 border border-teal-200 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-teal-950">
+          <div>
+            <div className="font-bold text-sm">Ready to switch new orders to SMMGen</div>
+            <p className="mt-0.5 text-teal-900">
+              1. Click <strong>Test API Connection</strong> to verify your SMMGen balance. 2. Click{" "}
+              <strong>Import SMMGen Services</strong> ({smmgenTotalCount} imported,{" "}
+              {smmgenPublishedCount} published) and review retail prices. 3. Click{" "}
+              <strong>Activate SMMGen</strong> to retire SMMFollows from new checkout and flag any
+              unsubmitted legacy orders for review.
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={busyKey !== null}
+            onClick={handleActivateSmmGen}
+            className="px-4 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white font-bold shrink-0 cursor-pointer"
+          >
+            Activate SMMGen
+          </button>
+        </div>
+      )}
+
+      {/* KPI Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs">
+          <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
+            <span>SMMGen Balance (Admin Only)</span>
+            <Wallet className="w-4 h-4 text-teal-600" />
+          </div>
+          <div className="mt-2 text-2xl font-extrabold text-slate-900">
+            {balanceState.ok && balanceState.balance
+              ? `${balanceState.balance} ${balanceState.currency || "USD"}`
+              : "Unavailable"}
+          </div>
+          <div className="text-[11px] text-slate-500 mt-1">
+            {balanceState.ok
+              ? `SMMGen (${providerConfig.hasSmmGenKey ? "LIVE" : providerConfig.mode})`
+              : balanceState.error}
+          </div>
+        </div>
+
+        <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs">
+          <div className="text-xs font-semibold text-slate-500">{t.admin.pendingPayments}</div>
+          <div className="mt-2 text-2xl font-extrabold text-amber-700">
+            {pendingPaymentCount}
+          </div>
+          <div className="text-[11px] text-slate-500 mt-1">Awaiting manual payment check</div>
+        </div>
+
+        <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs">
+          <div className="text-xs font-semibold text-slate-500">{t.admin.reviewQueue}</div>
+          <div className="mt-2 text-2xl font-extrabold text-rose-700">{reviewQueueCount}</div>
+          <div className="text-[11px] text-slate-500 mt-1">Failed, uncertain, or legacy review</div>
+        </div>
+
+        <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs">
+          <div className="text-xs font-semibold text-slate-500">
+            Active {settings.activeProvider === "SMMGEN" ? "SMMGen" : "SMMFollows"} Services
+          </div>
+          <div className="mt-2 text-2xl font-extrabold text-teal-700">
+            {activeServiceCount}
+          </div>
+          <div className="text-[11px] text-slate-500 mt-1">
+            SMMGen catalog: {smmgenPublishedCount} / {smmgenTotalCount} published
+          </div>
+        </div>
+      </div>
+
+      {banner && (
+        <div
+          className={`rounded-xl px-4 py-3 text-sm border ${
+            banner.type === "error"
+              ? "bg-rose-50 border-rose-200 text-rose-800"
+              : "bg-emerald-50 border-emerald-200 text-emerald-900"
+          }`}
+        >
+          {banner.text}
+        </div>
+      )}
+
+      {/* Tabs */}
+      <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-3">
+        {[
+          { id: "orders", label: t.admin.orders, icon: ClipboardList },
+          {
+            id: "topups",
+            label: `Add Funds (${topUps.filter((x) => x.status === "PENDING_REVIEW").length})`,
+            icon: CreditCard,
+          },
+          {
+            id: "support",
+            label: `Support (${tickets.filter((x) => x.status === "OPEN").length})`,
+            icon: Headphones,
+          },
+          { id: "services", label: t.admin.services, icon: Layers },
+          { id: "settings", label: t.admin.settings, icon: Settings },
+          { id: "audit", label: t.admin.audit, icon: Activity },
+        ].map((item) => {
+          const Icon = item.icon;
+          const active = tab === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setTab(item.id as typeof tab)}
+              className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-semibold transition cursor-pointer ${
+                active
+                  ? "bg-teal-700 text-white shadow-xs"
+                  : "bg-white border border-slate-200 text-slate-700 hover:bg-slate-50"
+              }`}
+            >
+              <Icon className="w-4 h-4" />
+              {item.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {/* TAB: ORDERS */}
+      {tab === "orders" && (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap gap-2">
+              {(
+                [
+                  ["all", `All (${orders.length})`],
+                  ["pending_payment", `Pending Payment (${pendingPaymentCount})`],
+                  ["review", `Review Queue (${reviewQueueCount})`],
+                ] as const
+              ).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setOrderFilter(key)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                    orderFilter === key
+                      ? "bg-slate-900 text-white"
+                      : "bg-white border border-slate-200 text-slate-700"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              disabled={busyKey !== null}
+              onClick={handleBatchRefresh}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-800 hover:bg-slate-50 cursor-pointer"
+            >
+              <RefreshCw
+                className={`w-3.5 h-3.5 ${busyKey === "batch-refresh" ? "animate-spin" : ""}`}
+              />
+              {t.admin.batchRefresh}
+            </button>
+          </div>
+
+          {filteredOrders.length === 0 ? (
+            <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center text-sm text-slate-500">
+              No orders in this view.
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {filteredOrders.map((o) => (
+                <div
+                  key={o.id}
+                  className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-xs space-y-3"
+                >
+                  <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-mono text-sm font-bold text-slate-900">
+                          {o.orderNumber}
+                        </span>
+                        <ProviderBadge provider={o.provider} />
+                        <PaymentStatusBadge status={o.paymentStatus} />
+                        <FulfillmentStatusBadge status={o.fulfillmentStatus} />
+                        <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-100 text-slate-600">
+                          {o.providerMode}
+                        </span>
+                        {o.providerOrderId && (
+                          <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-teal-50 text-teal-800 border border-teal-200">
+                            Supplier #{o.providerOrderId}
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-sm font-semibold text-slate-900">
+                        {o.serviceName} · Qty {o.quantity.toLocaleString()}
+                      </div>
+                      <div className="text-xs text-slate-500 flex flex-wrap gap-x-4 gap-y-1">
+                        <span>
+                          Customer: <strong>{o.customerName}</strong> ({o.customerEmail})
+                        </span>
+                        <span>
+                          Retail: <strong>{formatMoney(o.retailTotal, o.currency)}</strong>
+                        </span>
+                        <span>
+                          Wholesale est.:{" "}
+                          <strong>{formatMoney(o.estimatedWholesaleTotal, o.currency)}</strong>
+                          {o.providerCharge ? ` (Actual: $${o.providerCharge})` : ""}
+                        </span>
+                        <span>
+                          Ref: <strong>{o.paymentReference}</strong> ({o.paymentMethod})
+                        </span>
+                        <span>{formatPhnomPenhDateTime(o.createdAt, locale)}</span>
+                      </div>
+                      <div className="text-xs text-slate-500 break-all">Link: {o.targetLink}</div>
+                    </div>
+
+                    <div className="flex flex-wrap gap-2 shrink-0">
+                      {o.paymentStatus === "PENDING_REVIEW" && (
+                        <>
+                          <button
+                            type="button"
+                            disabled={busyKey !== null}
+                            onClick={() => handlePaymentDecision(o.id, "CONFIRM")}
+                            className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold cursor-pointer"
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            {t.admin.confirmPayment}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busyKey !== null}
+                            onClick={() => handlePaymentDecision(o.id, "REJECT")}
+                            className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold cursor-pointer"
+                          >
+                            <XCircle className="w-3.5 h-3.5" />
+                            {t.admin.rejectPayment}
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+
+                  {(o.needsAdminReview ||
+                    o.fulfillmentStatus === "NEEDS_REVIEW" ||
+                    o.fulfillmentStatus === "FAILED") && (
+                    <div className="rounded-xl bg-rose-50 border border-rose-200 p-3.5 space-y-2.5">
+                      <div className="flex items-start gap-2 text-xs text-rose-900">
+                        <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
+                        <div>
+                          <div className="font-bold">{t.admin.reconcileTitle}</div>
+                          {o.reviewReason && <div>{o.reviewReason}</div>}
+                          {o.lastError && (
+                            <div className="font-mono text-[11px] mt-1">
+                              Error: {o.lastError}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <input
+                          type="text"
+                          placeholder="Supplier Order ID (if found)"
+                          value={attachIds[o.id] ?? ""}
+                          onChange={(e) =>
+                            setAttachIds((prev) => ({ ...prev, [o.id]: e.target.value }))
+                          }
+                          className="px-2.5 py-1.5 rounded-lg border border-rose-300 bg-white text-xs"
+                        />
+                        <button
+                          type="button"
+                          disabled={busyKey !== null}
+                          onClick={() => handleReconcile(o.id, "ATTACH_PROVIDER_ID")}
+                          className="px-3 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold cursor-pointer"
+                        >
+                          Attach Supplier ID
+                        </button>
+                        {o.provider === settings.activeProvider && (
+                          <button
+                            type="button"
+                            disabled={busyKey !== null}
+                            onClick={() => handleReconcile(o.id, "RELEASE_FOR_RETRY")}
+                            className="px-3 py-1.5 rounded-lg bg-amber-600 text-white text-xs font-semibold cursor-pointer"
+                          >
+                            Verify Not Created & Retry
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          disabled={busyKey !== null}
+                          onClick={() => handleReconcile(o.id, "MARK_REFUNDED")}
+                          className="px-3 py-1.5 rounded-lg bg-rose-700 text-white text-xs font-semibold cursor-pointer"
+                        >
+                          Mark Refunded
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* TAB: TOP-UPS (ADD FUNDS) */}
+      {tab === "topups" && (
+        <div className="space-y-3">
+          {topUps.length === 0 ? (
+            <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center text-sm text-slate-500">
+              No wallet deposit requests yet.
+            </div>
+          ) : (
+            topUps.map((tp) => (
+              <div
+                key={tp.id}
+                className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+              >
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-lg font-extrabold text-slate-900">
+                      {formatMoney(tp.amount, tp.currency)}
+                    </span>
+                    <span
+                      className={`px-2.5 py-0.5 rounded-full text-xs font-semibold border ${
+                        tp.status === "APPROVED"
+                          ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+                          : tp.status === "REJECTED"
+                            ? "bg-rose-50 text-rose-800 border-rose-200"
+                            : "bg-amber-50 text-amber-800 border-amber-200"
+                      }`}
+                    >
+                      {tp.status}
+                    </span>
+                  </div>
+                  <div className="text-xs text-slate-600">
+                    Customer: <strong>{tp.customerName}</strong> ({tp.customerEmail})
+                  </div>
+                  <div className="text-xs text-slate-500">
+                    {tp.paymentMethod} · Ref: <strong>{tp.paymentReference}</strong> ·{" "}
+                    {formatPhnomPenhDateTime(tp.createdAt, locale)}
+                  </div>
+                  {tp.notes && <div className="text-xs text-slate-500">Note: {tp.notes}</div>}
+                </div>
+                {tp.status === "PENDING_REVIEW" && (
+                  <div className="flex gap-2 shrink-0">
+                    <button
+                      type="button"
+                      disabled={busyKey !== null}
+                      onClick={() => handleTopUpDecision(tp.id, "APPROVE")}
+                      className="px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold cursor-pointer"
+                    >
+                      Approve & Credit Wallet
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busyKey !== null}
+                      onClick={() => handleTopUpDecision(tp.id, "REJECT")}
+                      className="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold cursor-pointer"
+                    >
+                      Reject
+                    </button>
+                  </div>
+                )}
+              </div>
+            ))
+          )}
+        </div>
+      )}
+
+      {/* TAB: SUPPORT TICKETS */}
+      {tab === "support" && (
+        <div className="space-y-4">
+          {tickets.length === 0 ? (
+            <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center text-sm text-slate-500">
+              No customer support tickets yet.
+            </div>
+          ) : (
+            tickets.map((tk) => (
+              <div
+                key={tk.id}
+                className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-3"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+                  <div>
+                    <div className="flex items-center gap-2 text-xs">
+                      <span className="font-mono font-bold text-indigo-700">
+                        {tk.ticketNumber}
+                      </span>
+                      <span className="px-2 py-0.5 rounded bg-slate-100 font-semibold">
+                        {tk.category}
+                      </span>
+                      {tk.orderNumber && (
+                        <span className="font-mono text-slate-500">Order {tk.orderNumber}</span>
+                      )}
+                    </div>
+                    <div className="font-bold text-slate-900 mt-1">{tk.subject}</div>
+                    <div className="text-xs text-slate-500">
+                      {tk.customerName} ({tk.customerEmail})
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-700">
+                      {tk.status}
+                    </span>
+                    {tk.status !== "CLOSED" && (
+                      <button
+                        type="button"
+                        onClick={() => handleCloseTicket(tk.id)}
+                        className="px-2.5 py-1 rounded-lg border border-slate-200 text-xs font-semibold hover:bg-slate-50 cursor-pointer"
+                      >
+                        Close
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <div className="space-y-2">
+                  {tk.messages.map((m) => (
+                    <div
+                      key={m.id}
+                      className={`rounded-xl p-3 text-xs ${
+                        m.senderRole === "ADMIN"
+                          ? "bg-teal-50 border border-teal-200 ml-6"
+                          : "bg-slate-50 border border-slate-200 mr-6"
+                      }`}
+                    >
+                      <div className="flex justify-between text-[11px] text-slate-500 mb-1">
+                        <span className="font-bold text-slate-800">{m.senderName}</span>
+                        <span>{formatPhnomPenhDateTime(m.createdAt, locale)}</span>
+                      </div>
+                      <p className="text-slate-800 whitespace-pre-wrap">{m.body}</p>
+                    </div>
+                  ))}
+                </div>
+                {tk.status !== "CLOSED" && (
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={ticketReplies[tk.id] ?? ""}
+                      onChange={(e) =>
+                        setTicketReplies((prev) => ({ ...prev, [tk.id]: e.target.value }))
+                      }
+                      placeholder="Reply to customer..."
+                      className="flex-1 px-3 py-2 rounded-xl border border-slate-200 text-xs"
+                    />
+                    <button
+                      type="button"
+                      disabled={busyKey === `tk:${tk.id}`}
+                      onClick={() => handleTicketReply(tk.id)}
+                      className="px-4 py-2 rounded-xl bg-teal-700 text-white text-xs font-bold cursor-pointer"
+                    >
+                      Send Reply
+                    </button>
+                  </div>
+                )}
+              </div>
+            ))
+          )}
+        </div>
+      )}
+
+      {/* TAB: SERVICES */}
+      {tab === "services" && (
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap gap-2">
+              {(
+                [
+                  ["ALL", `All Providers (${services.length})`],
+                  ["SMMGEN", `SMMGen (${smmgenTotalCount})`],
+                  [
+                    "SMMFOLLOWS",
+                    `SMMFollows Legacy (${services.length - smmgenTotalCount})`,
+                  ],
+                ] as const
+              ).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => {
+                    setServiceProviderFilter(key);
+                    setServicePage(1);
+                  }}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                    serviceProviderFilter === key
+                      ? "bg-slate-900 text-white"
+                      : "bg-white border border-slate-200 text-slate-700"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="search"
+                value={serviceSearch}
+                onChange={(e) => {
+                  setServiceSearch(e.target.value);
+                  setServicePage(1);
+                }}
+                placeholder="Search by ID, name, platform, or category..."
+                className="w-64 px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs focus:border-teal-600 focus:outline-none"
+              />
+              <button
+                type="button"
+                disabled={busyKey !== null}
+                onClick={() => handleBulkPublish(true)}
+                className="px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold cursor-pointer"
+              >
+                {busyKey === "bulk-pub" ? "Publishing..." : "Publish All Filtered"}
+              </button>
+              <button
+                type="button"
+                disabled={busyKey !== null}
+                onClick={() => handleBulkPublish(false)}
+                className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer"
+              >
+                Unpublish Filtered
+              </button>
+              <span className="text-xs text-slate-500">
+                Showing {pagedServices.length} of {filteredServices.length}
+              </span>
+            </div>
+          </div>
+
+          <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 uppercase">
+                  <tr>
+                    <th className="px-4 py-3">Provider / ID</th>
+                    <th className="px-4 py-3">Provider & Custom Name</th>
+                    <th className="px-4 py-3">{t.admin.wholesaleRate}</th>
+                    <th className="px-4 py-3">{t.admin.retailPrice}</th>
+                    <th className="px-4 py-3">{t.admin.overridePrice}</th>
+                    <th className="px-4 py-3">Published</th>
+                    <th className="px-4 py-3">Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {pagedServices.map((s) => {
+                    const draft = serviceDrafts[s.id] ?? {
+                      customName: s.customName ?? "",
+                      customRetailPrice: s.customRetailPrice ?? "",
+                      isActive: s.isActive,
+                    };
+                    const isLegacyLocked =
+                      settings.activeProvider === "SMMGEN" && s.provider === "SMMFOLLOWS";
+                    return (
+                      <tr key={s.id} className="hover:bg-slate-50/70">
+                        <td className="px-4 py-3 align-top space-y-1">
+                          <div>
+                            <ProviderBadge provider={s.provider} />
+                          </div>
+                          <div className="font-mono font-bold text-slate-900">
+                            #{s.providerServiceId}
+                          </div>
+                          <div className="text-[11px] text-slate-500">
+                            {s.type} · {s.minQuantity}–{s.maxQuantity}
+                          </div>
+                        </td>
+                        <td className="px-4 py-3 align-top space-y-1.5 min-w-[240px]">
+                          <div className="text-slate-500 text-[11px]">{s.providerName}</div>
+                          <input
+                            type="text"
+                            value={draft.customName}
+                            placeholder="Custom storefront name..."
+                            onChange={(e) =>
+                              setServiceDrafts((prev) => ({
+                                ...prev,
+                                [s.id]: { ...draft, customName: e.target.value },
+                              }))
+                            }
+                            className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs"
+                          />
+                          <div className="flex flex-wrap gap-1">
+                            {!s.isProviderAvailable && (
+                              <span className="px-2 py-0.5 rounded bg-rose-100 text-rose-800 text-[10px] font-bold">
+                                {t.admin.unavailable}
+                              </span>
+                            )}
+                            {!s.isTypeSupported && (
+                              <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-900 text-[10px] font-bold">
+                                {t.admin.unsupported}
+                              </span>
+                            )}
+                          </div>
+                        </td>
+                        <td className="px-4 py-3 align-top font-mono text-slate-700">
+                          ${s.providerRate}
+                        </td>
+                        <td className="px-4 py-3 align-top font-mono font-bold text-teal-800">
+                          {formatMoney(s.effectiveRetailPrice, settings.currency)}
+                        </td>
+                        <td className="px-4 py-3 align-top">
+                          <input
+                            type="text"
+                            value={draft.customRetailPrice}
+                            placeholder="Auto markup"
+                            onChange={(e) =>
+                              setServiceDrafts((prev) => ({
+                                ...prev,
+                                [s.id]: { ...draft, customRetailPrice: e.target.value },
+                              }))
+                            }
+                            className="w-28 px-2.5 py-1.5 rounded-lg border border-slate-200 font-mono text-xs"
+                          />
+                        </td>
+                        <td className="px-4 py-3 align-top">
+                          <input
+                            type="checkbox"
+                            disabled={!s.isTypeSupported || !s.isProviderAvailable || isLegacyLocked}
+                            checked={draft.isActive}
+                            onChange={(e) =>
+                              setServiceDrafts((prev) => ({
+                                ...prev,
+                                [s.id]: { ...draft, isActive: e.target.checked },
+                              }))
+                            }
+                            className="w-4 h-4 accent-teal-700 cursor-pointer disabled:opacity-40"
+                          />
+                        </td>
+                        <td className="px-4 py-3 align-top">
+                          <button
+                            type="button"
+                            disabled={busyKey === `svc:${s.id}`}
+                            onClick={() => handleSaveService(s.id)}
+                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 cursor-pointer"
+                          >
+                            <Save className="w-3 h-3" />
+                            {t.admin.saveChanges}
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            {totalServicePages > 1 && (
+              <div className="flex items-center justify-between px-4 py-3 border-t border-slate-200 bg-slate-50 text-xs">
+                <span className="text-slate-600">
+                  Page {safeServicePage} of {totalServicePages} ({filteredServices.length} services)
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={safeServicePage <= 1}
+                    onClick={() => setServicePage((p) => Math.max(1, p - 1))}
+                    className="px-3 py-1 rounded-lg border border-slate-200 bg-white font-semibold disabled:opacity-40 cursor-pointer"
+                  >
+                    Previous
+                  </button>
+                  <button
+                    type="button"
+                    disabled={safeServicePage >= totalServicePages}
+                    onClick={() => setServicePage((p) => Math.min(totalServicePages, p + 1))}
+                    className="px-3 py-1 rounded-lg border border-slate-200 bg-white font-semibold disabled:opacity-40 cursor-pointer"
+                  >
+                    Next
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* TAB: SETTINGS */}
+      {tab === "settings" && (
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          <form
+            onSubmit={handleSaveSettings}
+            className="lg:col-span-2 bg-white rounded-2xl border border-slate-200 p-6 shadow-xs space-y-4"
+          >
+            <h2 className="text-lg font-extrabold text-slate-900">Storefront & Pricing</h2>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Brand Name
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={settings.brandName}
+                  onChange={(e) => setSettings({ ...settings, brandName: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Default Markup (%)
+                </label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  max="1000"
+                  value={settings.defaultMarkupPercent}
+                  onChange={(e) =>
+                    setSettings({ ...settings, defaultMarkupPercent: e.target.value })
+                  }
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Payment Instructions (English)
+              </label>
+              <textarea
+                rows={3}
+                value={settings.paymentInstructionsEn}
+                onChange={(e) =>
+                  setSettings({ ...settings, paymentInstructionsEn: e.target.value })
+                }
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Payment Instructions (Khmer / ខ្មែរ)
+              </label>
+              <textarea
+                rows={3}
+                value={settings.paymentInstructionsKm}
+                onChange={(e) =>
+                  setSettings({ ...settings, paymentInstructionsKm: e.target.value })
+                }
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"
+              />
+            </div>
+
+            <div className="pt-3 border-t border-slate-200 space-y-3">
+              <div className="text-sm font-extrabold text-slate-900">
+                KHQR Dynamic QR Settings (Bakong / ABA / Wing / ACLEDA)
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Bakong Account ID
+                  </label>
+                  <input
+                    type="text"
+                    value={settings.khqrBakongAccountId}
+                    onChange={(e) =>
+                      setSettings({ ...settings, khqrBakongAccountId: e.target.value })
+                    }
+                    placeholder="e.g. yourname@abaa or yourname@wing"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    KHQR Merchant Name (max 25)
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={25}
+                    value={settings.khqrMerchantName}
+                    onChange={(e) =>
+                      setSettings({ ...settings, khqrMerchantName: e.target.value })
+                    }
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    City (max 15)
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={15}
+                    value={settings.khqrMerchantCity}
+                    onChange={(e) =>
+                      setSettings({ ...settings, khqrMerchantCity: e.target.value })
+                    }
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"
+                  />
+                </div>
+              </div>
+              <p className="text-[11px] text-slate-500">
+                Find your Bakong Account ID in your ABA, ACLEDA, Wing, or Bakong app (e.g.{" "}
+                <code>username@abaa</code>, <code>username@aclb</code>,{" "}
+                <code>username@wing</code>, or <code>username@bkrt</code>). Customers will
+                automatically get a scannable KHQR with the exact USD amount locked.
+              </p>
+            </div>
+
+            <button
+              type="submit"
+              disabled={busyKey === "save-settings"}
+              className="px-5 py-2.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-sm font-bold cursor-pointer"
+            >
+              {t.admin.saveChanges}
+            </button>
+          </form>
+
+          <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs space-y-4 h-fit">
+            <h2 className="text-lg font-extrabold text-slate-900">SMMGen API Status</h2>
+            <dl className="space-y-2.5 text-xs">
+              <div className="flex justify-between">
+                <dt className="text-slate-500">Active Checkout Supplier</dt>
+                <dd className="font-bold text-slate-900">{settings.activeProvider}</dd>
+              </div>
+              <div className="flex justify-between">
+                <dt className="text-slate-500">Server Mode</dt>
+                <dd className="font-bold text-slate-900">{providerConfig.mode}</dd>
+              </div>
+              <div className="flex justify-between">
+                <dt className="text-slate-500">SMMGEN_API_KEY</dt>
+                <dd className="font-bold text-slate-900">
+                  {providerConfig.hasSmmGenKey ? "Configured (Server Only)" : "Not Set"}
+                </dd>
+              </div>
+              <div className="flex justify-between">
+                <dt className="text-slate-500">Legacy SMMFOLLOWS_API_KEY</dt>
+                <dd className="font-semibold text-slate-700">
+                  {providerConfig.hasLegacySmmFollowsKey ? "Configured" : "Not Set (Cached Status)"}
+                </dd>
+              </div>
+              <div className="flex justify-between">
+                <dt className="text-slate-500">SMMGen Endpoint</dt>
+                <dd className="font-mono text-slate-700 truncate max-w-[175px]">
+                  {providerConfig.apiUrl}
+                </dd>
+              </div>
+              <div className="flex justify-between">
+                <dt className="text-slate-500">Last Sync</dt>
+                <dd className="text-slate-700">
+                  {formatPhnomPenhDateTime(settings.lastProviderSyncAt, locale)}
+                </dd>
+              </div>
+            </dl>
+            <button
+              type="button"
+              disabled={busyKey !== null}
+              onClick={handleTestConnection}
+              className="w-full py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <PlugZap className="w-4 h-4" />
+              {busyKey === "test-conn" ? t.admin.testing : t.admin.testConnection}
+            </button>
+            <p className="text-[11px] text-slate-500 leading-relaxed">
+              Calls read-only <code>action=balance</code> on <code>my.smmgen.com/api/v2</code>.
+              Never places an order. Keys are read only from server environment variables.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* TAB: AUDIT LOG */}
+      {tab === "audit" && (
+        <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 uppercase">
+                <tr>
+                  <th className="px-4 py-3">Time (Phnom Penh)</th>
+                  <th className="px-4 py-3">Admin</th>
+                  <th className="px-4 py-3">Action</th>
+                  <th className="px-4 py-3">Details</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {auditLogs.map((log) => (
+                  <tr key={log.id}>
+                    <td className="px-4 py-2.5 whitespace-nowrap text-slate-600">
+                      {formatPhnomPenhDateTime(log.createdAt, locale)}
+                    </td>
+                    <td className="px-4 py-2.5 font-semibold text-slate-800">{log.adminName}</td>
+                    <td className="px-4 py-2.5 font-mono text-teal-800">{log.action}</td>
+                    <td className="px-4 py-2.5 font-mono text-[11px] text-slate-600 max-w-md truncate">
+                      {log.detailsJson || "—"}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
