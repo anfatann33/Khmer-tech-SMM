@@ -1,6 +1,7 @@
 import Decimal from "decimal.js";
 import { prisma } from "@/lib/prisma";
 import { safeLog } from "@/lib/env";
+import { sendTopUpApprovedEmail } from "@/lib/mailer";
 import {
   checkBakongTransactionByMd5,
   type BakongClientOptions,
@@ -140,6 +141,7 @@ export async function verifyAndCreditKhqrTopUp(
       return {
         alreadyCredited: true,
         walletBalance: existingUser.walletBalance.toString(),
+        email: null as string | null,
       };
     }
 
@@ -148,12 +150,13 @@ export async function verifyAndCreditKhqrTopUp(
       data: {
         walletBalance: { increment: topUp.amount },
       },
-      select: { walletBalance: true },
+      select: { walletBalance: true, email: true },
     });
 
     return {
       alreadyCredited: false,
       walletBalance: updatedUser.walletBalance.toString(),
+      email: updatedUser.email,
     };
   });
 
@@ -163,6 +166,15 @@ export async function verifyAndCreditKhqrTopUp(
       amount: topUp.amount.toString(),
       currency: topUp.currency,
     });
+    if (credited.email) {
+      void sendTopUpApprovedEmail({
+        to: credited.email,
+        brandName: settings?.brandName || "Khmer Tech SMM",
+        amount: topUp.amount.toString(),
+        currency: topUp.currency,
+        newBalance: credited.walletBalance,
+      });
+    }
   }
 
   return {

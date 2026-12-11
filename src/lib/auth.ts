@@ -5,6 +5,7 @@ import Google from "next-auth/providers/google";
 import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
+import { sendWelcomeEmail } from "@/lib/mailer";
 import type { UserRole } from "@prisma/client";
 
 const loginSchema = z.object({
@@ -100,6 +101,10 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
               passwordHash: `oauth-google:${crypto.randomBytes(24).toString("hex")}`,
               role: "CUSTOMER",
             },
+          });
+          void sendWelcomeEmail({
+            to: email,
+            name: displayName.slice(0, 80),
           });
         }
       }

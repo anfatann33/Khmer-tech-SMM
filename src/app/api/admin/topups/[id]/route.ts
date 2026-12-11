@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getSessionUser } from "@/lib/auth";
 import { recordAdminAction } from "@/lib/audit";
+import { sendTopUpApprovedEmail } from "@/lib/mailer";
 
 const decisionSchema = z.object({
   decision: z.enum(["APPROVE", "REJECT"]),
@@ -85,10 +86,15 @@ export async function POST(
         data: {
           walletBalance: { increment: existing.amount },
         },
-        select: { walletBalance: true },
+        select: { walletBalance: true, email: true },
       });
 
-      return { amount: existing.amount.toString(), newBalance: creditedUser.walletBalance.toString() };
+      return {
+        amount: existing.amount.toString(),
+        currency: existing.currency,
+        newBalance: creditedUser.walletBalance.toString(),
+        email: creditedUser.email,
+      };
     });
 
     await recordAdminAction({
@@ -96,10 +102,26 @@ export async function POST(
       action: "APPROVE_WALLET_TOPUP",
       entityType: "WalletTopUp",
       entityId: id,
-      details: result,
+      details: { amount: result.amount, newBalance: result.newBalance },
     });
 
-    return NextResponse.json({ ok: true, status: "APPROVED", ...result });
+    if (result.email) {
+      const settings = await prisma.storeSettings.findUnique({ where: { id: "default" } });
+      void sendTopUpApprovedEmail({
+        to: result.email,
+        brandName: settings?.brandName || "Khmer Tech SMM",
+        amount: result.amount,
+        currency: result.currency,
+        newBalance: result.newBalance,
+      });
+    }
+
+    return NextResponse.json({
+      ok: true,
+      status: "APPROVED",
+      amount: result.amount,
+      newBalance: result.newBalance,
+    });
   } catch (err) {
     if (err instanceof Error && err.message === "ALREADY_REVIEWED") {
       return NextResponse.json(

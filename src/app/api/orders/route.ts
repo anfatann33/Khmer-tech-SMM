@@ -12,6 +12,7 @@ import {
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 import { serializeCustomerOrder } from "@/lib/serializers";
 import { submitOrderToProvider } from "@/lib/fulfillment";
+import { sendOrderCreatedEmail } from "@/lib/mailer";
 
 const checkoutSchema = z.object({
   checkoutToken: z.string().trim().min(8).max(120),
@@ -241,6 +242,18 @@ export async function POST(request: Request) {
       });
 
       const fulfillment = await submitOrderToProvider(created.id);
+      if (user.email) {
+        void sendOrderCreatedEmail({
+          to: user.email,
+          brandName: settings.brandName,
+          orderId: created.id,
+          orderNumber: created.orderNumber,
+          serviceName: created.serviceNameSnapshot,
+          quantity: created.quantity,
+          amount: created.retailTotal.toString(),
+          currency: created.currency,
+        });
+      }
       return NextResponse.json(
         {
           order: serializeCustomerOrder(fulfillment.order),
@@ -278,6 +291,19 @@ export async function POST(request: Request) {
         providerMode: getConfiguredSmmMode(),
       },
     });
+
+    if (user.email) {
+      void sendOrderCreatedEmail({
+        to: user.email,
+        brandName: settings.brandName,
+        orderId: order.id,
+        orderNumber: order.orderNumber,
+        serviceName: order.serviceNameSnapshot,
+        quantity: order.quantity,
+        amount: order.retailTotal.toString(),
+        currency: order.currency,
+      });
+    }
 
     return NextResponse.json(
       { order: serializeCustomerOrder(order), deduplicated: false },

@@ -370,9 +370,6 @@ export function AppShell({
               >
                 Channel: @khmertech_smm
               </a>
-              <span className="font-medium text-slate-600">
-                {mode === "DEMO" ? t.banner.demoBadge : t.banner.liveBadge}
-              </span>
             </div>
           </div>
         </footer>

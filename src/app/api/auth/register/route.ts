@@ -3,6 +3,7 @@ import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
+import { sendWelcomeEmail } from "@/lib/mailer";
 
 const registerSchema = z.object({
   name: z.string().trim().min(2, "Name must be at least 2 characters").max(80),
@@ -58,6 +59,11 @@ export async function POST(request: Request) {
       email: true,
       role: true,
     },
+  });
+
+  void sendWelcomeEmail({
+    to: user.email,
+    name: user.name,
   });
 
   return NextResponse.json({ user }, { status: 201 });
