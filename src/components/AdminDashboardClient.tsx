@@ -908,7 +908,21 @@ export function AdminDashboardClient({
                         </span>
                         <span>{formatPhnomPenhDateTime(o.createdAt, locale)}</span>
                       </div>
-                      <div className="text-xs text-slate-500 break-all">Link: {o.targetLink}</div>
+                      <div className="text-xs text-slate-500 break-all">
+                        Link:{" "}
+                        {/^https?:\/\//i.test(o.targetLink.trim()) ? (
+                          <a
+                            href={o.targetLink.trim()}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-indigo-600 hover:text-indigo-800 hover:underline"
+                          >
+                            {o.targetLink}
+                          </a>
+                        ) : (
+                          o.targetLink
+                        )}
+                      </div>
                     </div>
 
                     <div className="flex flex-wrap gap-2 shrink-0">

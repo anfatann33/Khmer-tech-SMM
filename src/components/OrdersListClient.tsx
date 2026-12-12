@@ -294,9 +294,20 @@ export function OrdersListClient({
                       {order.serviceName}
                     </Link>
 
-                    <div className="text-xs text-indigo-600/80 truncate max-w-xl">
-                      {order.targetLink}
-                    </div>
+                    {/^https?:\/\//i.test(order.targetLink.trim()) ? (
+                      <a
+                        href={order.targetLink.trim()}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-block text-xs text-indigo-600 hover:text-indigo-800 hover:underline truncate max-w-xl"
+                      >
+                        {order.targetLink}
+                      </a>
+                    ) : (
+                      <div className="text-xs text-indigo-600/80 truncate max-w-xl">
+                        {order.targetLink}
+                      </div>
+                    )}
 
                     <div className="text-xs text-slate-500 flex flex-wrap gap-x-4 gap-y-1">
                       <span>

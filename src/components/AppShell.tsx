@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { signOut } from "next-auth/react";
 import {
   ShoppingCart,
@@ -20,6 +20,7 @@ import {
   LogOut,
   FlaskConical,
   Send,
+  Bell,
 } from "lucide-react";
 import type { Dictionary, Locale } from "@/lib/i18n/dictionaries";
 import { LanguageSwitcher } from "./LanguageSwitcher";
@@ -53,6 +54,80 @@ export function AppShell({
   const pathname = usePathname();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [unreadSupportCount, setUnreadSupportCount] = useState(0);
+  const [supportPopup, setSupportPopup] = useState<{
+    id: string;
+    ticketNumber: string;
+    subject: string;
+  } | null>(null);
+  const poppedIdsRef = useRef<Set<string>>(new Set());
+
+  const checkUnreadSupport = useCallback(async () => {
+    if (!user) return;
+    try {
+      const res = await fetch("/api/support/unread", { cache: "no-store" });
+      if (!res.ok) return;
+      const data = (await res.json()) as {
+        tickets?: Array<{
+          id: string;
+          ticketNumber: string;
+          subject: string;
+          updatedAt: string;
+        }>;
+      };
+      const tickets = data.tickets ?? [];
+      const storageKey = `kt_seen_support_${user.id}`;
+      let seenMap: Record<string, string> = {};
+      try {
+        seenMap = JSON.parse(localStorage.getItem(storageKey) || "{}") || {};
+      } catch {
+        seenMap = {};
+      }
+
+      if (pathname.startsWith("/support")) {
+        // User is currently viewing Support Box — mark all answered tickets as seen
+        for (const tk of tickets) {
+          seenMap[tk.id] = tk.updatedAt;
+        }
+        try {
+          localStorage.setItem(storageKey, JSON.stringify(seenMap));
+        } catch {
+          // ignore storage quota errors
+        }
+        setUnreadSupportCount(0);
+        setSupportPopup(null);
+        return;
+      }
+
+      const unread = tickets.filter((tk) => seenMap[tk.id] !== tk.updatedAt);
+      setUnreadSupportCount(unread.length);
+
+      // Show a pop-up toast for the newest unread support reply once per update
+      const newest = unread[0];
+      if (newest) {
+        const popKey = `${newest.id}:${newest.updatedAt}`;
+        if (!poppedIdsRef.current.has(popKey)) {
+          poppedIdsRef.current.add(popKey);
+          setSupportPopup({
+            id: newest.id,
+            ticketNumber: newest.ticketNumber,
+            subject: newest.subject,
+          });
+        }
+      }
+    } catch {
+      // ignore transient network errors
+    }
+  }, [user, pathname]);
+
+  useEffect(() => {
+    if (!user) return;
+    void checkUnreadSupport();
+    const timer = setInterval(() => {
+      void checkUnreadSupport();
+    }, 15_000);
+    return () => clearInterval(timer);
+  }, [user, checkUnreadSupport]);
 
   const menuItems = [
     {
@@ -179,20 +254,34 @@ export function AppShell({
         {menuItems.map((item) => {
           const Icon = item.icon;
           const active = isActive(item.href);
+          const badgeCount = item.href === "/support" ? unreadSupportCount : 0;
           return (
             <Link
               key={item.href}
               href={item.href}
               onClick={() => setMobileOpen(false)}
               title={collapsed && !isMobile ? item.label : undefined}
-              className={`flex items-center gap-3 px-3 py-2.5 rounded-full text-sm font-semibold transition ${
+              className={`relative flex items-center gap-3 px-3 py-2.5 rounded-full text-sm font-semibold transition ${
                 active
                   ? "bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-sm"
                   : "text-slate-300 hover:bg-white/10 hover:text-white"
               } ${collapsed && !isMobile ? "justify-center px-2" : ""}`}
             >
               <Icon className="w-4 h-4 shrink-0" />
-              {(!collapsed || isMobile) && <span className="truncate">{item.label}</span>}
+              {(!collapsed || isMobile) && (
+                <span className="truncate flex-1">{item.label}</span>
+              )}
+              {badgeCount > 0 && (
+                <span
+                  className={
+                    collapsed && !isMobile
+                      ? "absolute -top-0.5 right-1 min-w-[18px] h-[18px] px-1 rounded-md bg-amber-400 text-slate-950 text-[10px] font-extrabold flex items-center justify-center shadow"
+                      : "ml-auto min-w-[22px] h-[22px] px-1.5 rounded-md bg-amber-400 text-white text-xs font-extrabold flex items-center justify-center shadow-xs"
+                  }
+                >
+                  {badgeCount > 99 ? "99+" : badgeCount}
+                </span>
+              )}
             </Link>
           );
         })}
@@ -374,6 +463,49 @@ export function AppShell({
           </div>
         </footer>
       </div>
+
+      {/* Floating Support Message Notification Pop-up */}
+      {user && supportPopup && !pathname.startsWith("/support") && (
+        <div className="fixed bottom-5 right-5 z-50 max-w-sm w-[calc(100vw-2.5rem)] rounded-2xl bg-slate-900 text-white border border-amber-400/50 shadow-2xl p-4 flex items-start gap-3">
+          <div className="w-10 h-10 rounded-xl bg-amber-400/20 text-amber-300 flex items-center justify-center shrink-0">
+            <Bell className="w-5 h-5" />
+          </div>
+          <div className="flex-1 min-w-0">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-extrabold uppercase tracking-wide text-amber-300">
+                {locale === "km" ? "សារថ្មីក្នុងប្រអប់ជំនួយ" : "New Support Message"}
+              </span>
+              <button
+                type="button"
+                onClick={() => setSupportPopup(null)}
+                className="text-slate-400 hover:text-white p-0.5 cursor-pointer"
+                aria-label="Close notification"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p className="text-sm font-bold text-white truncate mt-0.5">
+              #{supportPopup.ticketNumber} · {supportPopup.subject}
+            </p>
+            <div className="mt-2.5 flex items-center gap-2">
+              <Link
+                href={`/support?ticket=${encodeURIComponent(supportPopup.id)}`}
+                onClick={() => setSupportPopup(null)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold transition"
+              >
+                {locale === "km" ? "មើលសារ" : "View message"}
+              </Link>
+              <button
+                type="button"
+                onClick={() => setSupportPopup(null)}
+                className="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-slate-300 hover:text-white cursor-pointer"
+              >
+                {locale === "km" ? "បិទ" : "Dismiss"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

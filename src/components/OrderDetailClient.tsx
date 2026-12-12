@@ -166,7 +166,20 @@ export function OrderDetailClient({
         <dl className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm pt-2 border-t border-slate-100">
           <div>
             <dt className="text-xs font-semibold text-slate-500">{t.orders.link}</dt>
-            <dd className="mt-1 font-medium text-slate-900 break-all">{order.targetLink}</dd>
+            <dd className="mt-1 font-medium text-slate-900 break-all">
+              {/^https?:\/\//i.test(order.targetLink.trim()) ? (
+                <a
+                  href={order.targetLink.trim()}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-indigo-600 hover:text-indigo-800 hover:underline"
+                >
+                  {order.targetLink}
+                </a>
+              ) : (
+                order.targetLink
+              )}
+            </dd>
           </div>
           <div>
             <dt className="text-xs font-semibold text-slate-500">{t.orders.amount}</dt>
