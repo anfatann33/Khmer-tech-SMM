@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useRef, useState } from "react";
 import Decimal from "decimal.js";
-import { ShoppingCart, Wallet, ShieldCheck, AlertCircle } from "lucide-react";
+import { ShoppingCart, Wallet, ShieldCheck, AlertCircle, Search, X } from "lucide-react";
 import type { PublicServiceDTO } from "@/lib/serializers";
 import type { Locale } from "@/lib/i18n/dictionaries";
 import { formatMoney, parseCustomComments } from "@/lib/pricing";
@@ -40,6 +40,7 @@ export function NewOrderClient({
   );
 
   const [category, setCategory] = useState(categories[0] ?? "");
+  const [serviceSearch, setServiceSearch] = useState("");
   const categoryServices = useMemo(
     () => services.filter((s) => !category || s.category === category),
     [services, category]
@@ -48,6 +49,50 @@ export function NewOrderClient({
   const [serviceId, setServiceId] = useState(categoryServices[0]?.id ?? "");
   const selected =
     categoryServices.find((s) => s.id === serviceId) ?? categoryServices[0] ?? null;
+
+  const searchMatches = useMemo(() => {
+    const q = serviceSearch.trim().toLowerCase();
+    if (!q) return [];
+    const qId = q.replace(/^#+/, "");
+    const matches = services.filter((s) => {
+      const idStr = String(s.serviceNumber);
+      return (
+        (qId.length > 0 && idStr.includes(qId)) ||
+        `#${idStr}`.includes(q) ||
+        s.name.toLowerCase().includes(q) ||
+        s.category.toLowerCase().includes(q) ||
+        s.platform.toLowerCase().includes(q)
+      );
+    });
+    if (qId && /^\d+$/.test(qId)) {
+      matches.sort((a, b) => {
+        const aExact = String(a.serviceNumber) === qId ? 0 : 1;
+        const bExact = String(b.serviceNumber) === qId ? 0 : 1;
+        return aExact - bExact;
+      });
+    }
+    return matches.slice(0, 12);
+  }, [services, serviceSearch]);
+
+  function selectServiceFromSearch(svc: PublicServiceDTO) {
+    setCategory(svc.category);
+    setServiceId(svc.id);
+    setQuantity(String(Math.max(svc.minQuantity, 100)));
+    setServiceSearch("");
+  }
+
+  function handleServiceSearchChange(val: string) {
+    setServiceSearch(val);
+    const qId = val.trim().replace(/^#+/, "");
+    if (qId && /^\d+$/.test(qId)) {
+      const exact = services.find((s) => String(s.serviceNumber) === qId);
+      if (exact) {
+        setCategory(exact.category);
+        setServiceId(exact.id);
+        setQuantity(String(Math.max(exact.minQuantity, 100)));
+      }
+    }
+  }
 
   const [targetLink, setTargetLink] = useState("");
   const [quantity, setQuantity] = useState("100");
@@ -140,6 +185,76 @@ export function NewOrderClient({
               <span>{error}</span>
             </div>
           )}
+
+          {/* Quick Search by Service ID or Name */}
+          <div className="space-y-2">
+            <label className="block text-sm font-semibold text-slate-800">
+              {locale === "km"
+                ? "ស្វែងរកតាមលេខ Service ID ឬឈ្មោះសេវាកម្ម"
+                : "Search by Service ID or Name"}
+            </label>
+            <div className="relative">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={serviceSearch}
+                onChange={(e) => handleServiceSearchChange(e.target.value)}
+                placeholder={
+                  locale === "km"
+                    ? "វាយលេខ Service ID (ឧ. 7300 ឬ #7300) ឬឈ្មោះ..."
+                    : "Type Service ID (e.g. 7300 or #7300) or service name..."
+                }
+                className="w-full pl-10 pr-9 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-sm focus:bg-white focus:border-teal-600 focus:outline-none"
+              />
+              {serviceSearch && (
+                <button
+                  type="button"
+                  onClick={() => setServiceSearch("")}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                  aria-label="Clear search"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+
+            {serviceSearch.trim() !== "" && (
+              <div className="rounded-xl border border-slate-200 bg-white shadow-sm max-h-60 overflow-y-auto divide-y divide-slate-100">
+                {searchMatches.length === 0 ? (
+                  <div className="px-3.5 py-3 text-xs text-slate-500">
+                    {locale === "km"
+                      ? "រកមិនឃើញសេវាកម្មត្រូវនឹងលេខ ID ឬឈ្មោះនេះទេ។"
+                      : "No service found matching that Service ID or name."}
+                  </div>
+                ) : (
+                  searchMatches.map((s) => (
+                    <button
+                      key={s.id}
+                      type="button"
+                      onClick={() => selectServiceFromSearch(s)}
+                      className="w-full text-left px-3.5 py-2.5 hover:bg-teal-50 transition flex items-center justify-between gap-3 cursor-pointer"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-slate-900 truncate">
+                          <span className="inline-block px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 font-mono mr-1.5">
+                            #{s.serviceNumber}
+                          </span>
+                          {s.name}
+                        </div>
+                        <div className="text-[11px] text-slate-500 truncate mt-0.5">
+                          {s.category}
+                        </div>
+                      </div>
+                      <span className="text-xs font-extrabold text-teal-700 shrink-0">
+                        {formatMoney(s.retailUnitPrice, s.currency)}{" "}
+                        {s.pricingUnit === "PER_PACKAGE" ? "/ pkg" : "/ 1k"}
+                      </span>
+                    </button>
+                  ))
+                )}
+              </div>
+            )}
+          </div>
 
           <div>
             <label className="block text-sm font-semibold text-slate-800 mb-1.5">Category</label>

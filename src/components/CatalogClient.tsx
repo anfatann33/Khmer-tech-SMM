@@ -42,19 +42,32 @@ export function CatalogClient({ services, locale, t }: CatalogClientProps) {
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return services.filter((s) => {
+    const qId = q.replace(/^#+/, "");
+    const list = services.filter((s) => {
       if (selectedPlatform !== "ALL" && s.platform !== selectedPlatform) return false;
       if (selectedCategory !== "ALL" && s.category !== selectedCategory) return false;
       if (!q) return true;
       const desc = locale === "km" ? s.descriptionKm : s.descriptionEn;
+      const idStr = String(s.serviceNumber);
       return (
-        String(s.serviceNumber).includes(q) ||
+        (qId.length > 0 && idStr.includes(qId)) ||
+        `#${idStr}`.includes(q) ||
         s.name.toLowerCase().includes(q) ||
         s.platform.toLowerCase().includes(q) ||
         s.category.toLowerCase().includes(q) ||
         desc.toLowerCase().includes(q)
       );
     });
+
+    if (qId && /^\d+$/.test(qId)) {
+      list.sort((a, b) => {
+        const aExact = String(a.serviceNumber) === qId ? 0 : 1;
+        const bExact = String(b.serviceNumber) === qId ? 0 : 1;
+        return aExact - bExact;
+      });
+    }
+
+    return list;
   }, [services, selectedPlatform, selectedCategory, search, locale]);
 
   return (
