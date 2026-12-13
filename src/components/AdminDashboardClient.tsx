@@ -803,7 +803,25 @@ export function AdminDashboardClient({
         });
         return (
           <>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+              <div className="bg-gradient-to-br from-sky-50 to-white rounded-2xl border border-sky-200/80 p-4 shadow-xs">
+                <div className="flex items-center justify-between text-xs font-semibold text-sky-900">
+                  <span>Total Customer Fund Balance</span>
+                  <Wallet className="w-4 h-4 text-sky-600" />
+                </div>
+                <div className="mt-2 text-2xl font-extrabold text-sky-700">
+                  {formatMoney(salesReport.customerFunds.totalBalance, salesReport.currency)}
+                </div>
+                <div className="text-[11px] text-slate-600 mt-1">
+                  {salesReport.customerFunds.fundedCustomersCount} /{" "}
+                  {salesReport.customerFunds.totalCustomersCount} customers · Deposits:{" "}
+                  {formatMoney(
+                    salesReport.customerFunds.totalApprovedDeposits,
+                    salesReport.currency
+                  )}
+                </div>
+              </div>
+
               <div className="bg-gradient-to-br from-indigo-50 to-white rounded-2xl border border-indigo-200/80 p-4 shadow-xs">
                 <div className="flex items-center justify-between text-xs font-semibold text-indigo-700">
                   <span>Total Service Sell</span>
@@ -1267,7 +1285,56 @@ export function AdminDashboardClient({
 
       {/* TAB: TOP-UPS (ADD FUNDS) */}
       {tab === "topups" && (
-        <div className="space-y-3">
+        <div className="space-y-5">
+          {/* Customer Fund Balances Breakdown */}
+          <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+            <div className="p-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 bg-sky-50/60">
+              <div>
+                <h3 className="text-sm font-extrabold text-slate-900">
+                  Customer Wallet Balances ({salesReport.customerFunds.fundedCustomersCount} funded)
+                </h3>
+                <p className="text-xs text-slate-600">
+                  Total unspent funds held across all customer wallets:{" "}
+                  <strong className="text-sky-700">
+                    {formatMoney(salesReport.customerFunds.totalBalance, salesReport.currency)}
+                  </strong>{" "}
+                  · Approved deposits all-time:{" "}
+                  <strong>
+                    {formatMoney(
+                      salesReport.customerFunds.totalApprovedDeposits,
+                      salesReport.currency
+                    )}
+                  </strong>
+                </p>
+              </div>
+            </div>
+            {salesReport.customerFunds.customersWithBalance.length > 0 && (
+              <div className="overflow-x-auto max-h-64 overflow-y-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 uppercase">
+                    <tr>
+                      <th className="px-4 py-2.5">Customer</th>
+                      <th className="px-4 py-2.5">Email</th>
+                      <th className="px-4 py-2.5 text-right">Wallet Balance</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {salesReport.customerFunds.customersWithBalance.map((c) => (
+                      <tr key={c.id} className="hover:bg-slate-50/70">
+                        <td className="px-4 py-2.5 font-semibold text-slate-900">{c.name}</td>
+                        <td className="px-4 py-2.5 text-slate-600">{c.email}</td>
+                        <td className="px-4 py-2.5 text-right font-mono font-bold text-sky-700">
+                          {formatMoney(c.walletBalance, salesReport.currency)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+
+          <div className="space-y-3">
           {topUps.length === 0 ? (
             <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center text-sm text-slate-500">
               No wallet deposit requests yet.
@@ -1327,6 +1394,7 @@ export function AdminDashboardClient({
               </div>
             ))
           )}
+          </div>
         </div>
       )}
 

@@ -135,7 +135,7 @@ export function CheckoutClient({
             <div className="rounded-xl bg-slate-50 border border-slate-200 p-6 text-center space-y-3">
               <p className="text-sm font-medium text-slate-700">{t.checkout.loginRequired}</p>
               <Link
-                href={`/login?callbackUrl=/checkout/${service.id}`}
+                href={`/login?callbackUrl=/checkout/${service.serviceNumber}`}
                 className="inline-flex items-center px-5 py-2.5 rounded-xl bg-teal-700 text-white text-sm font-bold hover:bg-teal-800"
               >
                 {t.checkout.signInToOrder}

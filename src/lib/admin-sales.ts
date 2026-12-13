@@ -31,11 +31,27 @@ export interface AdminSalesDataset {
   byService: AdminServiceSalesRow[];
 }
 
+export interface AdminCustomerFundRow {
+  id: string;
+  name: string;
+  email: string;
+  walletBalance: string;
+}
+
+export interface AdminCustomerFundsSummary {
+  totalBalance: string;
+  fundedCustomersCount: number;
+  totalCustomersCount: number;
+  totalApprovedDeposits: string;
+  customersWithBalance: AdminCustomerFundRow[];
+}
+
 export interface AdminSalesReport {
   currency: string;
   hasDemoOrders: boolean;
   liveOnly: AdminSalesDataset;
   allModes: AdminSalesDataset;
+  customerFunds: AdminCustomerFundsSummary;
 }
 
 function getPhnomPenhDateParts(date: Date): { yearMonth: string; ymd: string } {
@@ -182,32 +198,72 @@ function buildDataset(
  * for the Admin Console (Total Service Sell, Total Retail, Total Wholesale, Profit).
  */
 export async function getAdminSalesReport(currency = "USD"): Promise<AdminSalesReport> {
-  const orders = await prisma.order.findMany({
-    where: {
-      paymentStatus: "CONFIRMED",
-      fulfillmentStatus: { not: "CANCELED" },
-    },
-    select: {
-      serviceId: true,
-      serviceNameSnapshot: true,
-      quantity: true,
-      retailTotal: true,
-      estimatedWholesaleTotal: true,
-      providerCharge: true,
-      providerMode: true,
-      createdAt: true,
-      service: { select: { providerServiceId: true } },
-    },
-  });
+  const [orders, customers, approvedDeposits] = await Promise.all([
+    prisma.order.findMany({
+      where: {
+        paymentStatus: "CONFIRMED",
+        fulfillmentStatus: { not: "CANCELED" },
+      },
+      select: {
+        serviceId: true,
+        serviceNameSnapshot: true,
+        quantity: true,
+        retailTotal: true,
+        estimatedWholesaleTotal: true,
+        providerCharge: true,
+        providerMode: true,
+        createdAt: true,
+        service: { select: { providerServiceId: true } },
+      },
+    }),
+    prisma.user.findMany({
+      where: { role: "CUSTOMER" },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        walletBalance: true,
+      },
+      orderBy: { walletBalance: "desc" },
+    }),
+    prisma.walletTopUp.aggregate({
+      where: { status: "APPROVED" },
+      _sum: { amount: true },
+    }),
+  ]);
 
   const { ymd: todayYmd, yearMonth: thisMonthYm } = getPhnomPenhDateParts(new Date());
   const liveRows = orders.filter((o) => o.providerMode === "LIVE");
   const hasDemoOrders = orders.some((o) => o.providerMode === "DEMO");
+
+  let totalCustomerFunds = new Decimal(0);
+  const customersWithBalance: AdminCustomerFundRow[] = [];
+  for (const c of customers) {
+    const bal = new Decimal(c.walletBalance.toString());
+    totalCustomerFunds = totalCustomerFunds.plus(bal);
+    if (bal.gt(0)) {
+      customersWithBalance.push({
+        id: c.id,
+        name: c.name,
+        email: c.email,
+        walletBalance: bal.toFixed(4),
+      });
+    }
+  }
 
   return {
     currency,
     hasDemoOrders,
     liveOnly: buildDataset(liveRows, todayYmd, thisMonthYm),
     allModes: buildDataset(orders, todayYmd, thisMonthYm),
+    customerFunds: {
+      totalBalance: totalCustomerFunds.toFixed(4),
+      fundedCustomersCount: customersWithBalance.length,
+      totalCustomersCount: customers.length,
+      totalApprovedDeposits: new Decimal(
+        approvedDeposits._sum.amount?.toString() ?? "0"
+      ).toFixed(4),
+      customersWithBalance,
+    },
   };
 }

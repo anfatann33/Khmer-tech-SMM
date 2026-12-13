@@ -62,6 +62,7 @@ export interface CustomerOrderDTO {
   id: string;
   orderNumber: string;
   serviceId: string;
+  serviceNumber: number | null;
   serviceName: string;
   serviceType: string;
   pricingUnit: "PER_1000" | "PER_PACKAGE";
@@ -97,7 +98,9 @@ export interface CustomerOrderDTO {
  * NEVER exposes wholesale prices, providerCharge, or supplier balance.
  * Computes progress ONLY when the provider returns usable numeric counts.
  */
-export function serializeCustomerOrder(order: Order): CustomerOrderDTO {
+export function serializeCustomerOrder(
+  order: Order & { service?: { providerServiceId: number } | null }
+): CustomerOrderDTO {
   let deliveredCount: number | null = null;
   let progressPercent: number | null = null;
 
@@ -135,6 +138,7 @@ export function serializeCustomerOrder(order: Order): CustomerOrderDTO {
     id: order.id,
     orderNumber: order.orderNumber,
     serviceId: order.serviceId,
+    serviceNumber: order.service?.providerServiceId ?? null,
     serviceName: order.serviceNameSnapshot,
     serviceType: order.serviceTypeSnapshot,
     pricingUnit: order.pricingUnitSnapshot,

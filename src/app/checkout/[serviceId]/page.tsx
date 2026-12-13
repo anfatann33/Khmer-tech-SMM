@@ -11,7 +11,7 @@ export default async function CheckoutPage(props: {
   params: Promise<{ serviceId: string }>;
 }) {
   const { serviceId } = await props.params;
-  const [{ locale, t }, user, settings, service] = await Promise.all([
+  const [{ locale, t }, user, settings] = await Promise.all([
     getServerI18n(),
     getSessionUser(),
     prisma.storeSettings.upsert({
@@ -19,8 +19,19 @@ export default async function CheckoutPage(props: {
       create: { id: "default", brandName: "Khmer Tech SMM" },
       update: {},
     }),
-    prisma.service.findUnique({ where: { id: serviceId } }),
   ]);
+
+  const numericId = /^\d+$/.test(serviceId) ? Number.parseInt(serviceId, 10) : null;
+  const service = numericId
+    ? await prisma.service.findUnique({
+        where: {
+          provider_providerServiceId: {
+            provider: settings.activeProvider,
+            providerServiceId: numericId,
+          },
+        },
+      })
+    : await prisma.service.findUnique({ where: { id: serviceId } });
 
   if (
     !service ||

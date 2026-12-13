@@ -19,7 +19,10 @@ export default async function OrderDetailPage(props: {
   const { id } = await props.params;
   const [{ locale, t }, initialOrder] = await Promise.all([
     getServerI18n(),
-    prisma.order.findUnique({ where: { id } }),
+    prisma.order.findUnique({
+      where: { id },
+      include: { service: { select: { providerServiceId: true } } },
+    }),
   ]);
 
   if (!initialOrder) {
@@ -41,7 +44,7 @@ export default async function OrderDetailPage(props: {
   if (isActive && order.providerOrderId && stale) {
     try {
       const refreshed = await refreshSingleOrderStatus(order.id);
-      order = refreshed.order;
+      order = { ...refreshed.order, service: initialOrder.service };
     } catch {
       // Keep last saved status if provider is temporarily unreachable
     }

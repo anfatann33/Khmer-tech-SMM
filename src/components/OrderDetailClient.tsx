@@ -62,8 +62,13 @@ export function OrderDetailClient({
             <div className="font-mono text-sm font-bold text-teal-700">
               {order.orderNumber}
             </div>
-            <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900 mt-1">
-              {order.serviceName}
+            <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900 mt-1 flex flex-wrap items-center gap-2">
+              {order.serviceNumber !== null && (
+                <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-mono font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                  #{order.serviceNumber}
+                </span>
+              )}
+              <span>{order.serviceName}</span>
             </h1>
             <div className="flex flex-wrap items-center gap-2 mt-2">
               <PaymentStatusBadge status={order.paymentStatus} />

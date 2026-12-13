@@ -72,8 +72,12 @@ export function OrdersListClient({
         }
       }
       if (!q) return true;
+      const qId = q.replace(/^#+/, "");
       return (
         o.orderNumber.toLowerCase().includes(q) ||
+        (o.serviceNumber !== null &&
+          ((qId.length > 0 && String(o.serviceNumber).includes(qId)) ||
+            `#${o.serviceNumber}`.includes(q))) ||
         o.serviceName.toLowerCase().includes(q) ||
         o.targetLink.toLowerCase().includes(q)
       );
@@ -91,7 +95,13 @@ export function OrdersListClient({
         return;
       }
       if (data.order) {
-        setOrders((prev) => prev.map((o) => (o.id === id ? data.order : o)));
+        setOrders((prev) =>
+          prev.map((o) =>
+            o.id === id
+              ? { ...data.order, serviceNumber: data.order.serviceNumber ?? o.serviceNumber }
+              : o
+          )
+        );
       }
       if (data.message) {
         setToast({ type: "ok", text: data.message });
@@ -112,7 +122,13 @@ export function OrdersListClient({
         return;
       }
       if (data.order) {
-        setOrders((prev) => prev.map((o) => (o.id === order.id ? data.order : o)));
+        setOrders((prev) =>
+          prev.map((o) =>
+            o.id === order.id
+              ? { ...data.order, serviceNumber: data.order.serviceNumber ?? o.serviceNumber }
+              : o
+          )
+        );
       }
       setToast({
         type: "ok",
@@ -134,7 +150,13 @@ export function OrdersListClient({
         return;
       }
       if (data.order) {
-        setOrders((prev) => prev.map((o) => (o.id === order.id ? data.order : o)));
+        setOrders((prev) =>
+          prev.map((o) =>
+            o.id === order.id
+              ? { ...data.order, serviceNumber: data.order.serviceNumber ?? o.serviceNumber }
+              : o
+          )
+        );
       }
       setToast({
         type: "ok",
@@ -173,7 +195,11 @@ export function OrdersListClient({
       }
       if (data.order) {
         setOrders((prev) =>
-          prev.map((o) => (o.id === reportOrder.id ? data.order : o))
+          prev.map((o) =>
+            o.id === reportOrder.id
+              ? { ...data.order, serviceNumber: data.order.serviceNumber ?? o.serviceNumber }
+              : o
+          )
         );
       }
       setToast({ type: "ok", text: data.message });
@@ -289,9 +315,14 @@ export function OrdersListClient({
 
                     <Link
                       href={`/orders/${order.id}`}
-                      className="block font-bold text-slate-900 text-sm sm:text-base leading-snug hover:text-indigo-700"
+                      className="flex flex-wrap items-center gap-1.5 font-bold text-slate-900 text-sm sm:text-base leading-snug hover:text-indigo-700"
                     >
-                      {order.serviceName}
+                      {order.serviceNumber !== null && (
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-mono font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                          #{order.serviceNumber}
+                        </span>
+                      )}
+                      <span>{order.serviceName}</span>
                     </Link>
 
                     {/^https?:\/\//i.test(order.targetLink.trim()) ? (
@@ -355,7 +386,7 @@ export function OrdersListClient({
                 {/* Right: Colorful Action Buttons */}
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
                   <Link
-                    href={`/checkout/${order.serviceId}`}
+                    href={`/checkout/${order.serviceNumber ?? order.serviceId}`}
                     className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-700 hover:to-violet-700 text-white text-xs font-bold shadow-xs transition"
                   >
                     <RotateCcw className="w-3.5 h-3.5" />

@@ -18,6 +18,7 @@ export default async function OrdersPage() {
     getServerI18n(),
     prisma.order.findMany({
       where: { userId: user.id },
+      include: { service: { select: { providerServiceId: true } } },
       orderBy: { createdAt: "desc" },
       take: 100,
     }),
@@ -42,6 +43,7 @@ export default async function OrdersPage() {
       await refreshBatchOrderStatuses(staleActiveIds);
       orders = await prisma.order.findMany({
         where: { userId: user.id },
+        include: { service: { select: { providerServiceId: true } } },
         orderBy: { createdAt: "desc" },
         take: 100,
       });
