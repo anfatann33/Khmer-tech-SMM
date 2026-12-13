@@ -8,6 +8,7 @@ import { ShoppingCart, Wallet, ShieldCheck, AlertCircle, Search, X } from "lucid
 import type { PublicServiceDTO } from "@/lib/serializers";
 import type { Locale } from "@/lib/i18n/dictionaries";
 import { formatMoney, parseCustomComments } from "@/lib/pricing";
+import { ServiceDescriptionBox } from "./ServiceDescriptionBox";
 
 interface NewOrderClientProps {
   services: PublicServiceDTO[];
@@ -300,16 +301,22 @@ export function NewOrderClient({
           </div>
 
           {selected && (
-            <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 text-xs text-slate-700 space-y-1">
-              <div className="font-bold text-slate-900">
-                #{selected.serviceNumber} · {selected.name}
+            <div className="space-y-3">
+              <div className="rounded-xl bg-slate-50 border border-slate-200 px-4 py-3 text-xs text-slate-700 flex flex-wrap items-center justify-between gap-2">
+                <div className="font-bold text-slate-900">
+                  #{selected.serviceNumber} · {selected.name}
+                </div>
+                <div className="text-slate-500">
+                  Min: <strong>{selected.minQuantity.toLocaleString()}</strong> · Max:{" "}
+                  <strong>{selected.maxQuantity.toLocaleString()}</strong> · Type:{" "}
+                  <strong>{selected.type}</strong>
+                </div>
               </div>
-              <p>{locale === "km" ? selected.descriptionKm : selected.descriptionEn}</p>
-              <div className="text-slate-500">
-                Min: <strong>{selected.minQuantity.toLocaleString()}</strong> · Max:{" "}
-                <strong>{selected.maxQuantity.toLocaleString()}</strong> · Type:{" "}
-                <strong>{selected.type}</strong>
-              </div>
+              <ServiceDescriptionBox
+                specs={selected.specs}
+                customNote={locale === "km" ? selected.customNoteKm : selected.customNoteEn}
+                locale={locale}
+              />
             </div>
           )}
 

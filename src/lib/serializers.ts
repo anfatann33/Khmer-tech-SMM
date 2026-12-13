@@ -1,6 +1,7 @@
 import type { Order, Service, StoreSettings } from "@prisma/client";
 import { computeRetailUnitPrice } from "@/lib/pricing";
 import { isOrderEligibleForCancel, isOrderEligibleForRefill } from "@/lib/fulfillment";
+import { extractServiceSpecs, type ServiceSpecs } from "@/lib/service-description";
 
 export interface PublicServiceDTO {
   id: string;
@@ -8,6 +9,9 @@ export interface PublicServiceDTO {
   name: string;
   descriptionEn: string;
   descriptionKm: string;
+  customNoteEn: string | null;
+  customNoteKm: string | null;
+  specs: ServiceSpecs;
   platform: string;
   category: string;
   type: string;
@@ -34,17 +38,26 @@ export function serializePublicService(
     customRetailPrice: service.customRetailPrice?.toString() ?? null,
   });
 
+  const specs = extractServiceSpecs({
+    providerName: service.customName || service.providerName,
+    providerCategory: service.customCategory || service.providerCategory,
+    type: service.type,
+    supportsRefill: service.supportsRefill,
+  });
+
+  const defaultSummaryEn = `Start: ${specs.startEn} · Speed: ${specs.speedEn} · Refill: ${specs.refillEn}`;
+  const defaultSummaryKm = `ចាប់ផ្តើម: ${specs.startKm} · ល្បឿន: ${specs.speedKm} · ធានា: ${specs.refillKm}`;
+
   return {
     id: service.id,
     serviceNumber: service.providerServiceId,
     name: service.customName || service.providerName,
-    descriptionEn:
-      service.customDescriptionEn ||
-      `${service.providerCategory} · ${service.type} delivery`,
+    descriptionEn: service.customDescriptionEn || defaultSummaryEn,
     descriptionKm:
-      service.customDescriptionKm ||
-      service.customDescriptionEn ||
-      `${service.providerCategory} · ${service.type}`,
+      service.customDescriptionKm || service.customDescriptionEn || defaultSummaryKm,
+    customNoteEn: service.customDescriptionEn,
+    customNoteKm: service.customDescriptionKm || service.customDescriptionEn,
+    specs,
     platform: service.platform,
     category: service.customCategory || service.providerCategory,
     type: service.type,

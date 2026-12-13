@@ -8,6 +8,7 @@ import { ArrowLeft, ShieldCheck, CheckCircle2, AlertCircle } from "lucide-react"
 import type { PublicServiceDTO } from "@/lib/serializers";
 import type { Dictionary, Locale } from "@/lib/i18n/dictionaries";
 import { formatMoney, parseCustomComments } from "@/lib/pricing";
+import { ServiceDescriptionBox } from "./ServiceDescriptionBox";
 
 interface CheckoutClientProps {
   service: PublicServiceDTO;
@@ -62,7 +63,6 @@ export function CheckoutClient({
     return unit.mul(effectiveQuantity).div(1000).toDecimalPlaces(4);
   }, [service.retailUnitPrice, service.pricingUnit, effectiveQuantity]);
 
-  const desc = locale === "km" ? service.descriptionKm : service.descriptionEn;
   const unitLabel =
     service.pricingUnit === "PER_PACKAGE" ? t.home.perPackage : t.home.per1000;
 
@@ -128,7 +128,13 @@ export function CheckoutClient({
             <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900 mt-2">
               {t.checkout.title}: {service.name}
             </h1>
-            <p className="text-sm text-slate-600 mt-1">{desc}</p>
+            <div className="mt-4">
+              <ServiceDescriptionBox
+                specs={service.specs}
+                customNote={locale === "km" ? service.customNoteKm : service.customNoteEn}
+                locale={locale}
+              />
+            </div>
           </div>
 
           {!isAuthenticated ? (
