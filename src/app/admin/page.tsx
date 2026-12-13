@@ -13,6 +13,7 @@ import { getSmmProviderClient } from "@/lib/smmfollows/client";
 import { getServerI18n } from "@/lib/i18n/server";
 import { computeRetailUnitPrice } from "@/lib/pricing";
 import { isOrderEligibleForCancel, isOrderEligibleForRefill } from "@/lib/fulfillment";
+import { getAdminSalesReport } from "@/lib/admin-sales";
 import { AdminDashboardClient } from "@/components/AdminDashboardClient";
 
 export const dynamic = "force-dynamic";
@@ -26,14 +27,15 @@ export default async function AdminPage() {
     redirect("/orders");
   }
 
-  const [{ locale, t }, settings, orders, services, auditLogs, topUps, tickets] =
+  const settings = await prisma.storeSettings.upsert({
+    where: { id: "default" },
+    create: { id: "default", brandName: "Khmer Tech SMM" },
+    update: {},
+  });
+
+  const [{ locale, t }, orders, services, auditLogs, topUps, tickets, salesReport] =
     await Promise.all([
       getServerI18n(),
-      prisma.storeSettings.upsert({
-        where: { id: "default" },
-        create: { id: "default", brandName: "Khmer Tech SMM" },
-        update: {},
-      }),
       prisma.order.findMany({
         include: {
           user: { select: { name: true, email: true } },
@@ -71,6 +73,7 @@ export default async function AdminPage() {
         orderBy: { updatedAt: "desc" },
         take: 100,
       }),
+      getAdminSalesReport(settings.currency),
     ]);
 
   const mode = getConfiguredSmmMode();
@@ -201,6 +204,7 @@ export default async function AdminPage() {
         })),
       }))}
       initialBalance={initialBalance}
+      initialSalesReport={salesReport}
       providerConfig={{
         mode,
         apiUrl: getSmmGenApiUrl(),

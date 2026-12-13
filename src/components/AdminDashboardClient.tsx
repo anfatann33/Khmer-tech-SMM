@@ -17,8 +17,13 @@ import {
   CreditCard,
   Headphones,
   Mail,
+  TrendingUp,
+  BarChart3,
+  DollarSign,
+  ShoppingBag,
 } from "lucide-react";
 import type { Dictionary, Locale } from "@/lib/i18n/dictionaries";
+import type { AdminSalesReport } from "@/lib/admin-sales";
 import type {
   FulfillmentStatus,
   PaymentStatus,
@@ -150,6 +155,7 @@ interface AdminDashboardClientProps {
   initialTopUps: AdminTopUpRow[];
   initialTickets: AdminTicketRow[];
   initialBalance: { ok: boolean; balance?: string; currency?: string; error?: string };
+  initialSalesReport: AdminSalesReport;
   providerConfig: {
     mode: "DEMO" | "LIVE";
     apiUrl: string;
@@ -181,13 +187,21 @@ export function AdminDashboardClient({
   initialTopUps,
   initialTickets,
   initialBalance,
+  initialSalesReport,
   providerConfig,
   locale,
   t,
 }: AdminDashboardClientProps) {
   const [tab, setTab] = useState<
-    "orders" | "topups" | "support" | "services" | "settings" | "audit"
+    "orders" | "sales" | "topups" | "support" | "services" | "settings" | "audit"
   >("orders");
+  const [salesReport, setSalesReport] = useState<AdminSalesReport>(initialSalesReport);
+  const [salesScope, setSalesScope] = useState<"live" | "all">(
+    initialSalesReport.liveOnly.allTime.ordersCount > 0 || !initialSalesReport.hasDemoOrders
+      ? "live"
+      : "all"
+  );
+  const [salesSearch, setSalesSearch] = useState("");
   const [topUps, setTopUps] = useState<AdminTopUpRow[]>(initialTopUps);
   const [tickets, setTickets] = useState<AdminTicketRow[]>(initialTickets);
   const [ticketReplies, setTicketReplies] = useState<Record<string, string>>({});
@@ -272,9 +286,10 @@ export function AdminDashboardClient({
   );
 
   async function reloadOrdersAndAudit() {
-    const [ordRes, logRes] = await Promise.all([
+    const [ordRes, logRes, salesRes] = await Promise.all([
       fetch("/api/admin/orders"),
       fetch("/api/admin/audit-logs"),
+      fetch("/api/admin/sales"),
     ]);
     if (ordRes.ok) {
       const data = await ordRes.json();
@@ -283,6 +298,10 @@ export function AdminDashboardClient({
     if (logRes.ok) {
       const data = await logRes.json();
       setAuditLogs(data.logs);
+    }
+    if (salesRes.ok) {
+      const data = await salesRes.json();
+      if (data.salesReport) setSalesReport(data.salesReport);
     }
   }
 
@@ -770,55 +789,288 @@ export function AdminDashboardClient({
         </div>
       </div>
 
-      {banner && (
-        <div
-          className={`rounded-xl px-4 py-3 text-sm border ${
-            banner.type === "error"
-              ? "bg-rose-50 border-rose-200 text-rose-800"
-              : "bg-emerald-50 border-emerald-200 text-emerald-900"
-          }`}
-        >
-          {banner.text}
-        </div>
-      )}
-
-      {/* Tabs */}
-      <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-3">
-        {[
-          { id: "orders", label: t.admin.orders, icon: ClipboardList },
-          {
-            id: "topups",
-            label: `Add Funds (${topUps.filter((x) => x.status === "PENDING_REVIEW").length})`,
-            icon: CreditCard,
-          },
-          {
-            id: "support",
-            label: `Support (${tickets.filter((x) => x.status === "OPEN").length})`,
-            icon: Headphones,
-          },
-          { id: "services", label: t.admin.services, icon: Layers },
-          { id: "settings", label: t.admin.settings, icon: Settings },
-          { id: "audit", label: t.admin.audit, icon: Activity },
-        ].map((item) => {
-          const Icon = item.icon;
-          const active = tab === item.id;
+      {/* Sales & Revenue Summary Strip */}
+      {(() => {
+        const activeSales =
+          salesScope === "live" ? salesReport.liveOnly : salesReport.allModes;
+        const filteredSalesServices = activeSales.byService.filter((row) => {
+          const q = salesSearch.trim().toLowerCase().replace(/^#+/, "");
+          if (!q) return true;
           return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => setTab(item.id as typeof tab)}
-              className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-semibold transition cursor-pointer ${
-                active
-                  ? "bg-teal-700 text-white shadow-xs"
-                  : "bg-white border border-slate-200 text-slate-700 hover:bg-slate-50"
-              }`}
-            >
-              <Icon className="w-4 h-4" />
-              {item.label}
-            </button>
+            String(row.providerServiceId).includes(q) ||
+            row.serviceName.toLowerCase().includes(q)
           );
-        })}
-      </div>
+        });
+        return (
+          <>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="bg-gradient-to-br from-indigo-50 to-white rounded-2xl border border-indigo-200/80 p-4 shadow-xs">
+                <div className="flex items-center justify-between text-xs font-semibold text-indigo-700">
+                  <span>Total Service Sell</span>
+                  <ShoppingBag className="w-4 h-4 text-indigo-600" />
+                </div>
+                <div className="mt-2 text-2xl font-extrabold text-slate-900">
+                  {activeSales.allTime.ordersCount.toLocaleString()} orders
+                </div>
+                <div className="text-[11px] text-slate-600 mt-1">
+                  {activeSales.allTime.unitsSold.toLocaleString()} units across{" "}
+                  {activeSales.byService.length} services
+                </div>
+              </div>
+
+              <div className="bg-gradient-to-br from-emerald-50 to-white rounded-2xl border border-emerald-200/80 p-4 shadow-xs">
+                <div className="flex items-center justify-between text-xs font-semibold text-emerald-800">
+                  <span>Total Sell Amount (Retail)</span>
+                  <DollarSign className="w-4 h-4 text-emerald-600" />
+                </div>
+                <div className="mt-2 text-2xl font-extrabold text-emerald-700">
+                  {formatMoney(activeSales.allTime.retailTotal, salesReport.currency)}
+                </div>
+                <div className="text-[11px] text-slate-600 mt-1">
+                  Today: {formatMoney(activeSales.today.retailTotal, salesReport.currency)} · This month:{" "}
+                  {formatMoney(activeSales.thisMonth.retailTotal, salesReport.currency)}
+                </div>
+              </div>
+
+              <div className="bg-gradient-to-br from-amber-50 to-white rounded-2xl border border-amber-200/80 p-4 shadow-xs">
+                <div className="flex items-center justify-between text-xs font-semibold text-amber-900">
+                  <span>Total Sell Amount (Wholesale)</span>
+                  <BarChart3 className="w-4 h-4 text-amber-600" />
+                </div>
+                <div className="mt-2 text-2xl font-extrabold text-amber-800">
+                  {formatMoney(activeSales.allTime.wholesaleTotal, salesReport.currency)}
+                </div>
+                <div className="text-[11px] text-slate-600 mt-1">
+                  Supplier cost (paid, non-canceled orders)
+                </div>
+              </div>
+
+              <div className="bg-gradient-to-br from-teal-50 to-white rounded-2xl border border-teal-200/80 p-4 shadow-xs">
+                <div className="flex items-center justify-between text-xs font-semibold text-teal-900">
+                  <span>Estimated Net Profit</span>
+                  <TrendingUp className="w-4 h-4 text-teal-600" />
+                </div>
+                <div className="mt-2 text-2xl font-extrabold text-teal-700">
+                  {formatMoney(activeSales.allTime.profitTotal, salesReport.currency)}
+                </div>
+                <div className="text-[11px] text-slate-600 mt-1">
+                  Margin: {activeSales.allTime.profitMarginPercent}% (Retail − Wholesale)
+                </div>
+              </div>
+            </div>
+
+            {banner && (
+              <div
+                className={`rounded-xl px-4 py-3 text-sm border ${
+                  banner.type === "error"
+                    ? "bg-rose-50 border-rose-200 text-rose-800"
+                    : "bg-emerald-50 border-emerald-200 text-emerald-900"
+                }`}
+              >
+                {banner.text}
+              </div>
+            )}
+
+            {/* Tabs */}
+            <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-3">
+              {[
+                { id: "orders", label: t.admin.orders, icon: ClipboardList },
+                { id: "sales", label: "Sales & Profit", icon: TrendingUp },
+                {
+                  id: "topups",
+                  label: `Add Funds (${topUps.filter((x) => x.status === "PENDING_REVIEW").length})`,
+                  icon: CreditCard,
+                },
+                {
+                  id: "support",
+                  label: `Support (${tickets.filter((x) => x.status === "OPEN").length})`,
+                  icon: Headphones,
+                },
+                { id: "services", label: t.admin.services, icon: Layers },
+                { id: "settings", label: t.admin.settings, icon: Settings },
+                { id: "audit", label: t.admin.audit, icon: Activity },
+              ].map((item) => {
+                const Icon = item.icon;
+                const active = tab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setTab(item.id as typeof tab)}
+                    className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-semibold transition cursor-pointer ${
+                      active
+                        ? "bg-teal-700 text-white shadow-xs"
+                        : "bg-white border border-slate-200 text-slate-700 hover:bg-slate-50"
+                    }`}
+                  >
+                    <Icon className="w-4 h-4" />
+                    {item.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* TAB: SALES & PROFIT */}
+            {tab === "sales" && (
+              <div className="space-y-5">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h2 className="text-lg font-extrabold text-slate-900">
+                      Sales & Wholesale vs. Retail Breakdown
+                    </h2>
+                    <p className="text-xs text-slate-500">
+                      Calculated across all confirmed, non-canceled orders (Asia/Phnom Penh UTC+7).
+                    </p>
+                  </div>
+                  {salesReport.hasDemoOrders && (
+                    <div className="flex items-center gap-1.5 bg-slate-100 p-1 rounded-xl text-xs font-semibold">
+                      <button
+                        type="button"
+                        onClick={() => setSalesScope("live")}
+                        className={`px-3 py-1.5 rounded-lg cursor-pointer transition ${
+                          salesScope === "live"
+                            ? "bg-white text-slate-900 shadow-xs"
+                            : "text-slate-600 hover:text-slate-900"
+                        }`}
+                      >
+                        Live Orders Only
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSalesScope("all")}
+                        className={`px-3 py-1.5 rounded-lg cursor-pointer transition ${
+                          salesScope === "all"
+                            ? "bg-white text-slate-900 shadow-xs"
+                            : "text-slate-600 hover:text-slate-900"
+                        }`}
+                      >
+                        All (incl. Demo)
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {/* Period Cards */}
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  {(
+                    [
+                      ["Today (Phnom Penh)", activeSales.today],
+                      ["This Month (Phnom Penh)", activeSales.thisMonth],
+                      ["All Time", activeSales.allTime],
+                    ] as const
+                  ).map(([title, period]) => (
+                    <div
+                      key={title}
+                      className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-3"
+                    >
+                      <div className="text-xs font-extrabold uppercase tracking-wide text-slate-500">
+                        {title}
+                      </div>
+                      <dl className="space-y-2 text-sm">
+                        <div className="flex justify-between">
+                          <dt className="text-slate-600">Total Service Sell</dt>
+                          <dd className="font-bold text-slate-900">
+                            {period.ordersCount.toLocaleString()} orders ({period.unitsSold.toLocaleString()} units)
+                          </dd>
+                        </div>
+                        <div className="flex justify-between">
+                          <dt className="text-slate-600">Retail Sell Amount</dt>
+                          <dd className="font-extrabold text-emerald-700">
+                            {formatMoney(period.retailTotal, salesReport.currency)}
+                          </dd>
+                        </div>
+                        <div className="flex justify-between">
+                          <dt className="text-slate-600">Wholesale Cost</dt>
+                          <dd className="font-bold text-amber-800">
+                            {formatMoney(period.wholesaleTotal, salesReport.currency)}
+                          </dd>
+                        </div>
+                        <div className="flex justify-between pt-2 border-t border-slate-100">
+                          <dt className="font-semibold text-slate-700">Net Profit</dt>
+                          <dd className="font-extrabold text-teal-700">
+                            {formatMoney(period.profitTotal, salesReport.currency)} ({period.profitMarginPercent}%)
+                          </dd>
+                        </div>
+                      </dl>
+                    </div>
+                  ))}
+                </div>
+
+                {/* Breakdown by Service */}
+                <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+                  <div className="p-4 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                      <h3 className="text-sm font-extrabold text-slate-900">
+                        Sales by Service ({filteredSalesServices.length})
+                      </h3>
+                      <p className="text-xs text-slate-500">
+                        Sorted by highest retail revenue.
+                      </p>
+                    </div>
+                    <input
+                      type="search"
+                      value={salesSearch}
+                      onChange={(e) => setSalesSearch(e.target.value)}
+                      placeholder="Filter by Service ID (#7300) or name..."
+                      className="w-full sm:w-72 px-3.5 py-2 rounded-xl border border-slate-200 text-xs focus:border-teal-600 focus:outline-none"
+                    />
+                  </div>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 uppercase">
+                        <tr>
+                          <th className="px-4 py-3">Service ID</th>
+                          <th className="px-4 py-3">Service Name</th>
+                          <th className="px-4 py-3 text-right">Orders</th>
+                          <th className="px-4 py-3 text-right">Units Sold</th>
+                          <th className="px-4 py-3 text-right">Retail Amount</th>
+                          <th className="px-4 py-3 text-right">Wholesale Amount</th>
+                          <th className="px-4 py-3 text-right">Net Profit</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {filteredSalesServices.length === 0 ? (
+                          <tr>
+                            <td colSpan={7} className="px-4 py-8 text-center text-slate-500">
+                              No paid orders recorded yet.
+                            </td>
+                          </tr>
+                        ) : (
+                          filteredSalesServices.map((row) => (
+                            <tr key={row.serviceId} className="hover:bg-slate-50/70">
+                              <td className="px-4 py-3 font-mono font-bold text-indigo-700">
+                                #{row.providerServiceId}
+                              </td>
+                              <td className="px-4 py-3 font-semibold text-slate-900 max-w-md">
+                                {row.serviceName}
+                              </td>
+                              <td className="px-4 py-3 text-right font-semibold text-slate-800">
+                                {row.ordersCount.toLocaleString()}
+                              </td>
+                              <td className="px-4 py-3 text-right font-mono text-slate-700">
+                                {row.unitsSold.toLocaleString()}
+                              </td>
+                              <td className="px-4 py-3 text-right font-mono font-bold text-emerald-700">
+                                {formatMoney(row.retailTotal, salesReport.currency)}
+                              </td>
+                              <td className="px-4 py-3 text-right font-mono font-semibold text-amber-800">
+                                {formatMoney(row.wholesaleTotal, salesReport.currency)}
+                              </td>
+                              <td className="px-4 py-3 text-right font-mono font-extrabold text-teal-700">
+                                {formatMoney(row.profitTotal, salesReport.currency)}
+                              </td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            )}
+          </>
+        );
+      })()}
 
       {/* TAB: ORDERS */}
       {tab === "orders" && (
