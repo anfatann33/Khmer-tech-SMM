@@ -14,6 +14,7 @@ import { getServerI18n } from "@/lib/i18n/server";
 import { computeRetailUnitPrice } from "@/lib/pricing";
 import { isOrderEligibleForCancel, isOrderEligibleForRefill } from "@/lib/fulfillment";
 import { getAdminSalesReport } from "@/lib/admin-sales";
+import { ensureRecommendedServicesApplied } from "@/lib/recommended-services";
 import { AdminDashboardClient } from "@/components/AdminDashboardClient";
 
 export const dynamic = "force-dynamic";
@@ -26,6 +27,8 @@ export default async function AdminPage() {
   if (user.role !== "ADMIN") {
     redirect("/orders");
   }
+
+  await ensureRecommendedServicesApplied();
 
   const settings = await prisma.storeSettings.upsert({
     where: { id: "default" },

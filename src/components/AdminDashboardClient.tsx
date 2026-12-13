@@ -21,6 +21,7 @@ import {
   BarChart3,
   DollarSign,
   ShoppingBag,
+  Sparkles,
 } from "lucide-react";
 import type { Dictionary, Locale } from "@/lib/i18n/dictionaries";
 import type { AdminSalesReport } from "@/lib/admin-sales";
@@ -469,6 +470,29 @@ export function AdminDashboardClient({
         setBanner({
           type: "ok",
           text: `SMMGen is now active for new orders! Deactivated ${s.deactivatedLegacyServices} legacy SMMFollows service(s), flagged ${s.flaggedLegacyOrders} unsubmitted legacy order(s) for review. Published SMMGen services: ${s.activeSmmGenServices}.`,
+        });
+        await reloadServices();
+        await reloadOrdersAndAudit();
+      }
+    } finally {
+      setBusyKey(null);
+    }
+  }
+
+  async function handlePublishRecommended() {
+    setBusyKey("pub-rec");
+    setBanner(null);
+    try {
+      const res = await fetch("/api/admin/services/publish-recommended", {
+        method: "POST",
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setBanner({ type: "error", text: data.error || "Could not add recommended services." });
+      } else {
+        setBanner({
+          type: "ok",
+          text: `Published ${data.result?.appliedCount ?? 0} recommended Followers & Views services with "(Recomend)" remark.`,
         });
         await reloadServices();
         await reloadOrdersAndAudit();
@@ -1532,6 +1556,15 @@ export function AdminDashboardClient({
                 placeholder="Search by ID, name, platform, or category..."
                 className="w-64 px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs focus:border-teal-600 focus:outline-none"
               />
+              <button
+                type="button"
+                disabled={busyKey !== null}
+                onClick={handlePublishRecommended}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold cursor-pointer"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                {busyKey === "pub-rec" ? "Applying..." : "Add Recommended (FB/TT/YT/IG)"}
+              </button>
               <button
                 type="button"
                 disabled={busyKey !== null}

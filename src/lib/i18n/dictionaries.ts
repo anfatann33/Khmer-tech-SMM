@@ -36,6 +36,9 @@ export const dictionaries = {
       cancelBadge: "Cancelable",
       noServices: "No active services match your filter.",
       timezoneNote: "All times shown in Phnom Penh (UTC+7).",
+      registeredUsersLabel: "Registered Users",
+      activeServicesLabel: "Active Services",
+      ordersPlacedLabel: "Orders Placed",
     },
     checkout: {
       title: "Place Order",
@@ -170,6 +173,9 @@ export const dictionaries = {
       cancelBadge: "អាចបោះបង់",
       noServices: "មិនមានសេវាកម្មសកម្មត្រូវនឹងការស្វែងរករបស់អ្នកទេ។",
       timezoneNote: "កាលបរិច្ឆេទ និងម៉ោងទាំងអស់បង្ហាញតាមម៉ោងភ្នំពេញ (UTC+7)។",
+      registeredUsersLabel: "អ្នកប្រើប្រាស់បានចុះឈ្មោះ",
+      activeServicesLabel: "សេវាកម្មសកម្ម",
+      ordersPlacedLabel: "ការបញ្ជាទិញសរុប",
     },
     checkout: {
       title: "បញ្ជាទិញសេវាកម្ម",

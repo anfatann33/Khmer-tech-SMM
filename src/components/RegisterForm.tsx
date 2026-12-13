@@ -9,9 +9,11 @@ import type { Dictionary } from "@/lib/i18n/dictionaries";
 export function RegisterForm({
   t,
   googleEnabled,
+  registeredUsersCount = 0,
 }: {
   t: Dictionary;
   googleEnabled: boolean;
+  registeredUsersCount?: number;
 }) {
   const router = useRouter();
   const [name, setName] = useState("");
@@ -76,6 +78,11 @@ export function RegisterForm({
       <div>
         <h1 className="text-2xl font-extrabold text-slate-900">{t.auth.registerTitle}</h1>
         <p className="text-sm text-slate-600 mt-1">{t.auth.registerSubtitle}</p>
+        {registeredUsersCount > 0 && (
+          <p className="mt-2 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-teal-50 text-teal-800 border border-teal-200 text-xs font-bold">
+            {registeredUsersCount.toLocaleString()} {t.home.registeredUsersLabel}
+          </p>
+        )}
       </div>
 
       {error && (
