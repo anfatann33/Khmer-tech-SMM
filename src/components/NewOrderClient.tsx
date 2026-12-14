@@ -9,6 +9,11 @@ import type { PublicServiceDTO } from "@/lib/serializers";
 import type { Locale } from "@/lib/i18n/dictionaries";
 import { formatMoney, parseCustomComments } from "@/lib/pricing";
 import { ServiceDescriptionBox } from "./ServiceDescriptionBox";
+import {
+  PlatformFilterGrid,
+  matchesSelectedPlatform,
+  type FilterPlatformKey,
+} from "./PlatformFilterGrid";
 
 interface NewOrderClientProps {
   services: PublicServiceDTO[];
@@ -35,21 +40,43 @@ export function NewOrderClient({
   const router = useRouter();
   const tokenRef = useRef<string>(makeToken());
 
+  const [platformFilter, setPlatformFilter] = useState<FilterPlatformKey>("ALL");
+
+  const platformServices = useMemo(
+    () => services.filter((s) => matchesSelectedPlatform(s, platformFilter)),
+    [services, platformFilter]
+  );
+
   const categories = useMemo(
-    () => Array.from(new Set(services.map((s) => s.category))).sort(),
-    [services]
+    () => Array.from(new Set(platformServices.map((s) => s.category))).sort(),
+    [platformServices]
   );
 
   const [category, setCategory] = useState(categories[0] ?? "");
   const [serviceSearch, setServiceSearch] = useState("");
+  const activeCategory = categories.includes(category) ? category : (categories[0] ?? "");
+
   const categoryServices = useMemo(
-    () => services.filter((s) => !category || s.category === category),
-    [services, category]
+    () => platformServices.filter((s) => !activeCategory || s.category === activeCategory),
+    [platformServices, activeCategory]
   );
 
   const [serviceId, setServiceId] = useState(categoryServices[0]?.id ?? "");
   const selected =
     categoryServices.find((s) => s.id === serviceId) ?? categoryServices[0] ?? null;
+
+  function handlePlatformSelect(nextPlatform: FilterPlatformKey) {
+    setPlatformFilter(nextPlatform);
+    const matching = services.filter((s) => matchesSelectedPlatform(s, nextPlatform));
+    const nextCats = Array.from(new Set(matching.map((s) => s.category))).sort();
+    const firstCat = nextCats[0] ?? "";
+    setCategory(firstCat);
+    const firstSvc = matching.find((s) => s.category === firstCat) ?? matching[0];
+    if (firstSvc) {
+      setServiceId(firstSvc.id);
+      setQuantity(String(Math.max(firstSvc.minQuantity, 100)));
+    }
+  }
 
   const searchMatches = useMemo(() => {
     const q = serviceSearch.trim().toLowerCase();
@@ -76,6 +103,7 @@ export function NewOrderClient({
   }, [services, serviceSearch]);
 
   function selectServiceFromSearch(svc: PublicServiceDTO) {
+    setPlatformFilter("ALL");
     setCategory(svc.category);
     setServiceId(svc.id);
     setQuantity(String(Math.max(svc.minQuantity, 100)));
@@ -88,6 +116,7 @@ export function NewOrderClient({
     if (qId && /^\d+$/.test(qId)) {
       const exact = services.find((s) => String(s.serviceNumber) === qId);
       if (exact) {
+        setPlatformFilter("ALL");
         setCategory(exact.category);
         setServiceId(exact.id);
         setQuantity(String(Math.max(exact.minQuantity, 100)));
@@ -176,10 +205,17 @@ export function NewOrderClient({
           No active services available right now.
         </div>
       ) : (
-        <form
-          onSubmit={onSubmit}
-          className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-7 shadow-xs space-y-5"
-        >
+        <div className="space-y-4">
+          <PlatformFilterGrid
+            selected={platformFilter}
+            onSelect={handlePlatformSelect}
+            allLabel={locale === "km" ? "ទាំងអស់ (All)" : "Everythings"}
+          />
+
+          <form
+            onSubmit={onSubmit}
+            className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-7 shadow-xs space-y-5"
+          >
           {error && (
             <div className="rounded-xl bg-rose-50 border border-rose-200 p-3.5 text-sm text-rose-800 flex items-start gap-2">
               <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
@@ -260,11 +296,11 @@ export function NewOrderClient({
           <div>
             <label className="block text-sm font-semibold text-slate-800 mb-1.5">Category</label>
             <select
-              value={category}
+              value={activeCategory}
               onChange={(e) => {
                 const nextCat = e.target.value;
                 setCategory(nextCat);
-                const first = services.find((s) => s.category === nextCat);
+                const first = platformServices.find((s) => s.category === nextCat);
                 if (first) {
                   setServiceId(first.id);
                   setQuantity(String(Math.max(first.minQuantity, 100)));
@@ -454,7 +490,8 @@ export function NewOrderClient({
             <ShoppingCart className="w-4 h-4" />
             {submitting ? "Submitting..." : "Submit Order"}
           </button>
-        </form>
+          </form>
+        </div>
       )}
     </div>
   );

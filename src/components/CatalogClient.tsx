@@ -14,6 +14,11 @@ import type { PublicServiceDTO } from "@/lib/serializers";
 import type { Dictionary, Locale } from "@/lib/i18n/dictionaries";
 import { formatMoney } from "@/lib/pricing";
 import { PlatformIcon } from "./PlatformIcon";
+import {
+  PlatformFilterGrid,
+  matchesSelectedPlatform,
+  type FilterPlatformKey,
+} from "./PlatformFilterGrid";
 
 interface CatalogClientProps {
   services: PublicServiceDTO[];
@@ -23,19 +28,13 @@ interface CatalogClientProps {
 
 export function CatalogClient({ services, locale, t }: CatalogClientProps) {
   const [search, setSearch] = useState("");
-  const [selectedPlatform, setSelectedPlatform] = useState("ALL");
+  const [selectedPlatform, setSelectedPlatform] = useState<FilterPlatformKey>("ALL");
   const [selectedCategory, setSelectedCategory] = useState("ALL");
 
-  const platforms = useMemo(() => {
-    const set = new Set(services.map((s) => s.platform));
-    return ["ALL", ...Array.from(set).sort()];
-  }, [services]);
-
   const categories = useMemo(() => {
-    const filteredByPlatform =
-      selectedPlatform === "ALL"
-        ? services
-        : services.filter((s) => s.platform === selectedPlatform);
+    const filteredByPlatform = services.filter((s) =>
+      matchesSelectedPlatform(s, selectedPlatform)
+    );
     const set = new Set(filteredByPlatform.map((s) => s.category));
     return ["ALL", ...Array.from(set).sort()];
   }, [services, selectedPlatform]);
@@ -44,7 +43,7 @@ export function CatalogClient({ services, locale, t }: CatalogClientProps) {
     const q = search.trim().toLowerCase();
     const qId = q.replace(/^#+/, "");
     const list = services.filter((s) => {
-      if (selectedPlatform !== "ALL" && s.platform !== selectedPlatform) return false;
+      if (!matchesSelectedPlatform(s, selectedPlatform)) return false;
       if (selectedCategory !== "ALL" && s.category !== selectedCategory) return false;
       if (!q) return true;
       const desc = locale === "km" ? s.descriptionKm : s.descriptionEn;
@@ -104,26 +103,15 @@ export function CatalogClient({ services, locale, t }: CatalogClientProps) {
           </div>
         </div>
 
-        {/* Platform filter pills */}
-        <div className="flex flex-wrap gap-2">
-          {platforms.map((p) => (
-            <button
-              key={p}
-              type="button"
-              onClick={() => {
-                setSelectedPlatform(p);
-                setSelectedCategory("ALL");
-              }}
-              className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition cursor-pointer inline-flex items-center gap-1.5 ${
-                selectedPlatform === p
-                  ? "bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-sm"
-                  : "bg-slate-100 text-slate-700 hover:bg-indigo-50 hover:text-indigo-700"
-              }`}
-            >
-              {p === "ALL" ? t.home.allPlatforms : p}
-            </button>
-          ))}
-        </div>
+        {/* Platform filter buttons: All, Facebook, TikTok, YouTube, Instagram */}
+        <PlatformFilterGrid
+          selected={selectedPlatform}
+          onSelect={(p) => {
+            setSelectedPlatform(p);
+            setSelectedCategory("ALL");
+          }}
+          allLabel={t.home.allPlatforms}
+        />
       </div>
 
       {/* Service Grid */}
