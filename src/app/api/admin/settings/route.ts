@@ -11,6 +11,26 @@ import {
   isLiveModeReady,
 } from "@/lib/env";
 import { recordAdminAction } from "@/lib/audit";
+import { normalizeDepositBonusTiers } from "@/lib/deposit-bonus";
+
+const bonusTierSchema = z.object({
+  minAmount: z.union([z.string(), z.number()]).refine((v) => {
+    try {
+      const d = new Decimal(v);
+      return d.gte(1) && d.lte(10_000);
+    } catch {
+      return false;
+    }
+  }, "Bonus minimum deposit must be between $1 and $10,000"),
+  bonusPercent: z.union([z.string(), z.number()]).refine((v) => {
+    try {
+      const d = new Decimal(v);
+      return d.gt(0) && d.lte(100);
+    } catch {
+      return false;
+    }
+  }, "Bonus percent must be between 0.01% and 100%"),
+});
 
 const updateSettingsSchema = z.object({
   brandName: z.string().trim().min(2).max(80).optional(),
@@ -25,6 +45,7 @@ const updateSettingsSchema = z.object({
       }
     }, "Markup percent must be between 0 and 1000")
     .optional(),
+  depositBonusTiers: z.array(bonusTierSchema).max(20).optional(),
   currency: z.string().trim().min(3).max(8).optional(),
   paymentInstructionsEn: z.string().trim().min(5).max(1000).optional(),
   paymentInstructionsKm: z.string().trim().min(5).max(1000).optional(),
@@ -57,6 +78,7 @@ export async function GET() {
       khqrBakongAccountId: settings.khqrBakongAccountId ?? "",
       khqrMerchantName: settings.khqrMerchantName,
       khqrMerchantCity: settings.khqrMerchantCity,
+      depositBonusTiers: normalizeDepositBonusTiers(settings.depositBonusTiersJson),
       lastProviderSyncAt: settings.lastProviderSyncAt?.toISOString() ?? null,
     },
     providerConfig: {
@@ -91,6 +113,17 @@ export async function PATCH(request: Request) {
   }
 
   const data = parsed.data;
+  const normalizedTiers =
+    data.depositBonusTiers !== undefined
+      ? normalizeDepositBonusTiers(data.depositBonusTiers)
+      : undefined;
+  const serializedTiersJson =
+    normalizedTiers !== undefined
+      ? normalizedTiers.length > 0
+        ? JSON.stringify(normalizedTiers)
+        : null
+      : undefined;
+
   const updated = await prisma.storeSettings.upsert({
     where: { id: "default" },
     create: {
@@ -103,11 +136,17 @@ export async function PATCH(request: Request) {
       currency: data.currency?.toUpperCase() ?? "USD",
       paymentInstructionsEn: data.paymentInstructionsEn,
       paymentInstructionsKm: data.paymentInstructionsKm,
+      ...(serializedTiersJson !== undefined
+        ? { depositBonusTiersJson: serializedTiersJson }
+        : {}),
     },
     update: {
       ...(data.brandName !== undefined ? { brandName: data.brandName } : {}),
       ...(data.defaultMarkupPercent !== undefined
         ? { defaultMarkupPercent: new Decimal(data.defaultMarkupPercent).toFixed(4) }
+        : {}),
+      ...(serializedTiersJson !== undefined
+        ? { depositBonusTiersJson: serializedTiersJson }
         : {}),
       ...(data.currency !== undefined ? { currency: data.currency.toUpperCase() } : {}),
       ...(data.paymentInstructionsEn !== undefined
@@ -137,6 +176,7 @@ export async function PATCH(request: Request) {
       brandName: updated.brandName,
       defaultMarkupPercent: updated.defaultMarkupPercent.toString(),
       currency: updated.currency,
+      depositBonusTiersCount: normalizeDepositBonusTiers(updated.depositBonusTiersJson).length,
     },
   });
 
@@ -150,6 +190,7 @@ export async function PATCH(request: Request) {
       khqrBakongAccountId: updated.khqrBakongAccountId ?? "",
       khqrMerchantName: updated.khqrMerchantName,
       khqrMerchantCity: updated.khqrMerchantCity,
+      depositBonusTiers: normalizeDepositBonusTiers(updated.depositBonusTiersJson),
       lastProviderSyncAt: updated.lastProviderSyncAt?.toISOString() ?? null,
     },
   });

@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getSessionUser } from "@/lib/auth";
+import { computeDepositBonus, normalizeDepositBonusTiers } from "@/lib/deposit-bonus";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 
 const topUpSchema = z.object({
@@ -49,6 +50,10 @@ export async function GET() {
     topUps: topUps.map((t) => ({
       id: t.id,
       amount: t.amount.toString(),
+      bonusPercent: t.bonusPercent.toString(),
+      bonusAmount: t.bonusAmount.toString(),
+      creditedTotal:
+        Number(t.creditedTotal) > 0 ? t.creditedTotal.toString() : t.amount.toString(),
       currency: t.currency,
       paymentMethod: t.paymentMethod,
       paymentReference: t.paymentReference,
@@ -97,10 +102,17 @@ export async function POST(request: Request) {
   });
 
   const amount = new Decimal(parsed.data.amount).toFixed(4);
+  const bonus = computeDepositBonus(
+    amount,
+    normalizeDepositBonusTiers(settings.depositBonusTiersJson)
+  );
   const created = await prisma.walletTopUp.create({
     data: {
       userId: user.id,
       amount,
+      bonusPercent: bonus.bonusPercent.toFixed(4),
+      bonusAmount: bonus.bonusAmount.toFixed(4),
+      creditedTotal: bonus.creditedTotal.toFixed(4),
       currency: settings.currency,
       paymentMethod: parsed.data.paymentMethod,
       paymentReference: parsed.data.paymentReference,
@@ -115,6 +127,9 @@ export async function POST(request: Request) {
       topUp: {
         id: created.id,
         amount: created.amount.toString(),
+        bonusPercent: created.bonusPercent.toString(),
+        bonusAmount: created.bonusAmount.toString(),
+        creditedTotal: created.creditedTotal.toString(),
         currency: created.currency,
         paymentMethod: created.paymentMethod,
         paymentReference: created.paymentReference,

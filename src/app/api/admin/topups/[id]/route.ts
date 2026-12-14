@@ -1,3 +1,4 @@
+import Decimal from "decimal.js";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
@@ -81,16 +82,23 @@ export async function POST(
         throw new Error("ALREADY_REVIEWED");
       }
 
+      const creditAmount =
+        new Decimal(existing.creditedTotal.toString()).gt(0)
+          ? existing.creditedTotal
+          : existing.amount;
+
       const creditedUser = await tx.user.update({
         where: { id: existing.userId },
         data: {
-          walletBalance: { increment: existing.amount },
+          walletBalance: { increment: creditAmount },
         },
         select: { walletBalance: true, email: true },
       });
 
       return {
         amount: existing.amount.toString(),
+        bonusAmount: existing.bonusAmount.toString(),
+        creditedAmount: creditAmount.toString(),
         currency: existing.currency,
         newBalance: creditedUser.walletBalance.toString(),
         email: creditedUser.email,
@@ -102,15 +110,24 @@ export async function POST(
       action: "APPROVE_WALLET_TOPUP",
       entityType: "WalletTopUp",
       entityId: id,
-      details: { amount: result.amount, newBalance: result.newBalance },
+      details: {
+        amount: result.amount,
+        bonusAmount: result.bonusAmount,
+        creditedAmount: result.creditedAmount,
+        newBalance: result.newBalance,
+      },
     });
 
     if (result.email) {
       const settings = await prisma.storeSettings.findUnique({ where: { id: "default" } });
+      const bonusDec = new Decimal(result.bonusAmount || 0);
+      const displayAmount = bonusDec.gt(0)
+        ? `${result.creditedAmount} (incl. +${bonusDec.toFixed(2)} bonus)`
+        : result.creditedAmount;
       void sendTopUpApprovedEmail({
         to: result.email,
         brandName: settings?.brandName || "Khmer Tech SMM",
-        amount: result.amount,
+        amount: displayAmount,
         currency: result.currency,
         newBalance: result.newBalance,
       });
@@ -120,6 +137,8 @@ export async function POST(
       ok: true,
       status: "APPROVED",
       amount: result.amount,
+      bonusAmount: result.bonusAmount,
+      creditedAmount: result.creditedAmount,
       newBalance: result.newBalance,
     });
   } catch (err) {

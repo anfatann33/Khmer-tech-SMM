@@ -15,6 +15,7 @@ import { computeRetailUnitPrice } from "@/lib/pricing";
 import { isOrderEligibleForCancel, isOrderEligibleForRefill } from "@/lib/fulfillment";
 import { getAdminSalesReport } from "@/lib/admin-sales";
 import { ensureRecommendedServicesApplied } from "@/lib/recommended-services";
+import { normalizeDepositBonusTiers } from "@/lib/deposit-bonus";
 import { AdminDashboardClient } from "@/components/AdminDashboardClient";
 
 export const dynamic = "force-dynamic";
@@ -165,6 +166,7 @@ export default async function AdminPage() {
         khqrBakongAccountId: settings.khqrBakongAccountId ?? "",
         khqrMerchantName: settings.khqrMerchantName,
         khqrMerchantCity: settings.khqrMerchantCity,
+        depositBonusTiers: normalizeDepositBonusTiers(settings.depositBonusTiersJson),
         lastProviderSyncAt: settings.lastProviderSyncAt?.toISOString() ?? null,
       }}
       initialAuditLogs={auditLogs.map((l) => ({
@@ -181,6 +183,10 @@ export default async function AdminPage() {
         customerName: tp.user.name,
         customerEmail: tp.user.email,
         amount: tp.amount.toString(),
+        bonusPercent: tp.bonusPercent.toString(),
+        bonusAmount: tp.bonusAmount.toString(),
+        creditedTotal:
+          Number(tp.creditedTotal) > 0 ? tp.creditedTotal.toString() : tp.amount.toString(),
         currency: tp.currency,
         paymentMethod: tp.paymentMethod,
         paymentReference: tp.paymentReference,

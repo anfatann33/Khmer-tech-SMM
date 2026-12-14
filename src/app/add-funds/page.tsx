@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { getSessionUser } from "@/lib/auth";
 import { getServerI18n } from "@/lib/i18n/server";
+import { normalizeDepositBonusTiers } from "@/lib/deposit-bonus";
 import { AddFundsClient } from "@/components/AddFundsClient";
 
 export const dynamic = "force-dynamic";
@@ -34,12 +35,17 @@ export default async function AddFundsPage() {
     <AddFundsClient
       walletBalance={dbUser.walletBalance.toString()}
       currency={settings.currency}
+      depositBonusTiers={normalizeDepositBonusTiers(settings.depositBonusTiersJson)}
       paymentInstructions={
         locale === "km" ? settings.paymentInstructionsKm : settings.paymentInstructionsEn
       }
       initialTopUps={topUps.map((t) => ({
         id: t.id,
         amount: t.amount.toString(),
+        bonusPercent: t.bonusPercent.toString(),
+        bonusAmount: t.bonusAmount.toString(),
+        creditedTotal:
+          Number(t.creditedTotal) > 0 ? t.creditedTotal.toString() : t.amount.toString(),
         currency: t.currency,
         paymentMethod: t.paymentMethod,
         paymentReference: t.paymentReference,

@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { getSessionUser } from "@/lib/auth";
 import { hasBakongApiToken } from "@/lib/env";
 import { generateDynamicKhqrWithImage } from "@/lib/khqr";
+import { computeDepositBonus, normalizeDepositBonusTiers } from "@/lib/deposit-bonus";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 
 const khqrRequestSchema = z.object({
@@ -70,6 +71,11 @@ export async function POST(request: Request) {
     expirationMinutes: 10,
   });
 
+  const bonus = computeDepositBonus(
+    khqr.amount,
+    normalizeDepositBonusTiers(settings.depositBonusTiersJson)
+  );
+
   const autoVerifyEnabled = isConfigured && hasBakongApiToken();
   let topUpId: string | null = null;
 
@@ -80,6 +86,9 @@ export async function POST(request: Request) {
       data: {
         userId: user.id,
         amount: new Decimal(khqr.amount).toFixed(4),
+        bonusPercent: bonus.bonusPercent.toFixed(4),
+        bonusAmount: bonus.bonusAmount.toFixed(4),
+        creditedTotal: bonus.creditedTotal.toFixed(4),
         currency: khqr.currency,
         paymentMethod: "KHQR (Bakong Auto)",
         paymentReference: khqr.billNumber,
@@ -98,6 +107,9 @@ export async function POST(request: Request) {
     billNumber: khqr.billNumber,
     md5: khqr.md5,
     amount: khqr.amount,
+    bonusPercent: bonus.bonusPercent.toFixed(2),
+    bonusAmount: bonus.bonusAmount.toFixed(4),
+    creditedTotal: bonus.creditedTotal.toFixed(4),
     currency: khqr.currency,
     merchantName: khqr.merchantName,
     expiresAt: khqr.expiresAt,

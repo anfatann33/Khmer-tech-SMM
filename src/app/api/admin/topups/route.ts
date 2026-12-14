@@ -24,6 +24,10 @@ export async function GET() {
       customerEmail: t.user.email,
       currentWalletBalance: t.user.walletBalance.toString(),
       amount: t.amount.toString(),
+      bonusPercent: t.bonusPercent.toString(),
+      bonusAmount: t.bonusAmount.toString(),
+      creditedTotal:
+        Number(t.creditedTotal) > 0 ? t.creditedTotal.toString() : t.amount.toString(),
       currency: t.currency,
       paymentMethod: t.paymentMethod,
       paymentReference: t.paymentReference,

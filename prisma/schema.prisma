@@ -99,6 +99,7 @@ model StoreSettings {
   khqrMerchantCity      String      @default("Phnom Penh")
   lastProviderSyncAt    DateTime?
   recommendedAppliedAt  DateTime?
+  depositBonusTiersJson String?
   updatedAt             DateTime    @updatedAt
 }
 
@@ -220,6 +221,9 @@ model WalletTopUp {
   userId           String
   user             User        @relation(fields: [userId], references: [id], onDelete: Restrict)
   amount           Decimal     @db.Decimal(18, 4)
+  bonusPercent     Decimal     @default(0.0000) @db.Decimal(10, 4)
+  bonusAmount      Decimal     @default(0.0000) @db.Decimal(18, 4)
+  creditedTotal    Decimal     @default(0.0000) @db.Decimal(18, 4)
   currency         String      @default("USD")
   paymentMethod    String      @default("ABA Pay / KHQR")
   paymentReference String

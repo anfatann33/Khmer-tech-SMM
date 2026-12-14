@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   CreditCard,
@@ -12,14 +12,19 @@ import {
   Sparkles,
   Clock,
   RefreshCw,
+  Gift,
 } from "lucide-react";
 import type { Locale } from "@/lib/i18n/dictionaries";
 import { formatMoney } from "@/lib/pricing";
 import { formatPhnomPenhDateTime } from "@/lib/datetime";
+import { computeDepositBonus, type DepositBonusTier } from "@/lib/deposit-bonus";
 
 export interface TopUpRow {
   id: string;
   amount: string;
+  bonusPercent?: string;
+  bonusAmount?: string;
+  creditedTotal?: string;
   currency: string;
   paymentMethod: string;
   paymentReference: string;
@@ -37,6 +42,9 @@ interface GeneratedKhqr {
   billNumber: string;
   md5: string;
   amount: string;
+  bonusPercent?: string;
+  bonusAmount?: string;
+  creditedTotal?: string;
   currency: string;
   merchantName: string;
   bakongAccountId: string;
@@ -46,6 +54,7 @@ interface GeneratedKhqr {
 interface AddFundsClientProps {
   walletBalance: string;
   currency: string;
+  depositBonusTiers: DepositBonusTier[];
   paymentInstructions: string;
   initialTopUps: TopUpRow[];
   locale: Locale;
@@ -56,6 +65,7 @@ const QUICK_AMOUNTS = ["5", "10", "25", "50", "100"];
 export function AddFundsClient({
   walletBalance,
   currency,
+  depositBonusTiers,
   paymentInstructions,
   initialTopUps,
   locale,
@@ -73,6 +83,14 @@ export function AddFundsClient({
   const [generatingQr, setGeneratingQr] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [banner, setBanner] = useState<{ type: "ok" | "error"; text: string } | null>(null);
+
+  const bonusPreview = useMemo(() => {
+    const parsed = Number.parseFloat(amount);
+    if (!Number.isFinite(parsed) || parsed <= 0) {
+      return null;
+    }
+    return computeDepositBonus(parsed, depositBonusTiers);
+  }, [amount, depositBonusTiers]);
 
   async function checkBakongPayment(topUpId: string) {
     setCheckingPayment(true);
@@ -253,6 +271,37 @@ export function AddFundsClient({
               Step 1 — Choose Amount & Generate KHQR
             </div>
 
+            {depositBonusTiers.length > 0 && (
+              <div className="rounded-xl bg-gradient-to-r from-amber-50 via-yellow-50 to-emerald-50 border border-amber-200 p-3.5 space-y-2">
+                <div className="flex items-center gap-1.5 text-xs font-extrabold text-amber-900">
+                  <Gift className="w-4 h-4 text-amber-600" />
+                  <span>
+                    {locale === "km"
+                      ? "ប្រូម៉ូសិនបន្ថែមប្រាក់រង្វាន់ (Deposit Bonus):"
+                      : "Deposit Bonus Tiers:"}
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {depositBonusTiers.map((tier) => (
+                    <button
+                      key={`${tier.minAmount}-${tier.bonusPercent}`}
+                      type="button"
+                      onClick={() => {
+                        setAmount(tier.minAmount);
+                        setKhqr(null);
+                      }}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-amber-300 text-xs font-bold text-slate-900 hover:bg-amber-100/70 transition cursor-pointer"
+                    >
+                      <span>{formatMoney(tier.minAmount, currency)}+</span>
+                      <span className="text-emerald-700 font-extrabold">
+                        → +{tier.bonusPercent}%
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
             <div className="flex flex-wrap gap-2">
               {QUICK_AMOUNTS.map((preset) => (
                 <button
@@ -304,6 +353,24 @@ export function AddFundsClient({
                 </button>
               </div>
             </div>
+
+            {bonusPreview && bonusPreview.bonusAmount.gt(0) && (
+              <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-3.5 py-2.5 text-xs flex flex-wrap items-center justify-between gap-2 text-emerald-950">
+                <span>
+                  {locale === "km" ? "ប្រាក់រង្វាន់" : "Deposit Bonus"} (+
+                  {bonusPreview.bonusPercent.toFixed(2)}%):{" "}
+                  <strong className="text-emerald-700">
+                    +{formatMoney(bonusPreview.bonusAmount, currency)}
+                  </strong>
+                </span>
+                <span>
+                  {locale === "km" ? "ទឹកប្រាក់សរុបចូលគណនី៖" : "Total Wallet Credit:"}{" "}
+                  <strong className="text-sm font-extrabold text-emerald-800">
+                    {formatMoney(bonusPreview.creditedTotal, currency)}
+                  </strong>
+                </span>
+              </div>
+            )}
           </div>
 
           <div className="rounded-xl bg-teal-50/70 border border-teal-200 p-3.5 text-xs text-teal-950 leading-relaxed">
@@ -397,6 +464,12 @@ export function AddFundsClient({
                       {khqr.currency}
                     </span>
                   </div>
+                  {Number(khqr.bonusAmount) > 0 && (
+                    <div className="mt-1 inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-[11px] font-bold text-emerald-800">
+                      +{khqr.bonusPercent}% Bonus (+{formatMoney(khqr.bonusAmount || "0", khqr.currency)}) →{" "}
+                      Credits {formatMoney(khqr.creditedTotal || khqr.amount, khqr.currency)}
+                    </div>
+                  )}
                 </div>
 
                 {!khqr.isConfigured && (
@@ -526,7 +599,13 @@ export function AddFundsClient({
                       <div className="font-mono text-slate-500">{row.paymentReference}</div>
                     </td>
                     <td className="px-4 py-3 font-bold text-slate-900">
-                      {formatMoney(row.amount, row.currency)}
+                      <div>{formatMoney(row.amount, row.currency)}</div>
+                      {Number(row.bonusAmount) > 0 && (
+                        <div className="text-[11px] font-semibold text-emerald-700">
+                          +{formatMoney(row.bonusAmount || "0", row.currency)} ({Number(row.bonusPercent).toFixed(0)}%) →{" "}
+                          {formatMoney(row.creditedTotal || row.amount, row.currency)}
+                        </div>
+                      )}
                     </td>
                     <td className="px-4 py-3">
                       <span

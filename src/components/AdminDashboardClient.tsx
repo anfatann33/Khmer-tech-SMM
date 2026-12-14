@@ -22,9 +22,13 @@ import {
   DollarSign,
   ShoppingBag,
   Sparkles,
+  Plus,
+  Trash2,
+  Gift,
 } from "lucide-react";
 import type { Dictionary, Locale } from "@/lib/i18n/dictionaries";
 import type { AdminSalesReport } from "@/lib/admin-sales";
+import type { DepositBonusTier } from "@/lib/deposit-bonus";
 import type {
   FulfillmentStatus,
   PaymentStatus,
@@ -103,6 +107,7 @@ export interface AdminSettingsState {
   khqrBakongAccountId: string;
   khqrMerchantName: string;
   khqrMerchantCity: string;
+  depositBonusTiers: DepositBonusTier[];
   lastProviderSyncAt: string | null;
 }
 
@@ -121,6 +126,9 @@ export interface AdminTopUpRow {
   customerName: string;
   customerEmail: string;
   amount: string;
+  bonusPercent?: string;
+  bonusAmount?: string;
+  creditedTotal?: string;
   currency: string;
   paymentMethod: string;
   paymentReference: string;
@@ -600,7 +608,9 @@ export function AdminDashboardClient({
           type: "ok",
           text:
             decision === "APPROVE"
-              ? `Approved! Credited $${data.amount} to customer wallet.`
+              ? `Approved! Credited $${data.creditedAmount || data.amount} to customer wallet${
+                  Number(data.bonusAmount) > 0 ? ` (incl. $${data.bonusAmount} bonus)` : ""
+                }.`
               : "Deposit request rejected.",
         });
         const listRes = await fetch("/api/admin/topups");
@@ -1374,6 +1384,12 @@ export function AdminDashboardClient({
                     <span className="text-lg font-extrabold text-slate-900">
                       {formatMoney(tp.amount, tp.currency)}
                     </span>
+                    {Number(tp.bonusAmount) > 0 && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
+                        +{tp.bonusPercent}% ({formatMoney(tp.bonusAmount || "0", tp.currency)}) →{" "}
+                        {formatMoney(tp.creditedTotal || tp.amount, tp.currency)}
+                      </span>
+                    )}
                     <span
                       className={`px-2.5 py-0.5 rounded-full text-xs font-semibold border ${
                         tp.status === "APPROVED"
@@ -1768,6 +1784,108 @@ export function AdminDashboardClient({
                   className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"
                 />
               </div>
+            </div>
+
+            {/* Deposit Bonus Tiers (Manual Amount >= X -> Bonus %) */}
+            <div className="pt-3 border-t border-slate-200 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="flex items-center gap-1.5 text-sm font-extrabold text-slate-900">
+                    <Gift className="w-4 h-4 text-amber-600" />
+                    <span>Deposit Bonus Tiers (Add Funds %)</span>
+                  </div>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    Give customers an automatic % bonus when they deposit at least a specific USD amount (works for both Bakong Auto KHQR and manual review).
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setSettings({
+                      ...settings,
+                      depositBonusTiers: [
+                        ...settings.depositBonusTiers,
+                        { minAmount: "10", bonusPercent: "5" },
+                      ],
+                    })
+                  }
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 text-xs font-bold cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  Add Bonus Tier
+                </button>
+              </div>
+
+              {settings.depositBonusTiers.length === 0 ? (
+                <div className="rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-3 text-xs text-slate-500">
+                  No deposit bonus rules configured. Click <strong>Add Bonus Tier</strong> to set rules like <code>$10+ → +5%</code> or <code>$50+ → +10%</code>.
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {settings.depositBonusTiers.map((tier, idx) => (
+                    <div
+                      key={idx}
+                      className="grid grid-cols-12 gap-2 items-end bg-amber-50/40 border border-amber-200/80 rounded-xl p-3"
+                    >
+                      <div className="col-span-5">
+                        <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                          Min Deposit ({settings.currency})
+                        </label>
+                        <input
+                          type="number"
+                          step="0.01"
+                          min="1"
+                          max="10000"
+                          required
+                          value={tier.minAmount}
+                          onChange={(e) => {
+                            const next = [...settings.depositBonusTiers];
+                            next[idx] = { ...tier, minAmount: e.target.value };
+                            setSettings({ ...settings, depositBonusTiers: next });
+                          }}
+                          className="w-full px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-sm font-mono"
+                        />
+                      </div>
+                      <div className="col-span-5">
+                        <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                          Bonus (%)
+                        </label>
+                        <input
+                          type="number"
+                          step="0.01"
+                          min="0.01"
+                          max="100"
+                          required
+                          value={tier.bonusPercent}
+                          onChange={(e) => {
+                            const next = [...settings.depositBonusTiers];
+                            next[idx] = { ...tier, bonusPercent: e.target.value };
+                            setSettings({ ...settings, depositBonusTiers: next });
+                          }}
+                          className="w-full px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-sm font-mono"
+                        />
+                      </div>
+                      <div className="col-span-2 flex justify-end">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setSettings({
+                              ...settings,
+                              depositBonusTiers: settings.depositBonusTiers.filter(
+                                (_, i) => i !== idx
+                              ),
+                            })
+                          }
+                          title="Remove bonus tier"
+                          className="p-2 rounded-lg border border-rose-200 bg-white text-rose-600 hover:bg-rose-50 cursor-pointer"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
 
             <div>

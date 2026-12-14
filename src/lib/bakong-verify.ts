@@ -145,16 +145,23 @@ export async function verifyAndCreditKhqrTopUp(
       };
     }
 
+    const creditAmount =
+      new Decimal(topUp.creditedTotal.toString()).gt(0)
+        ? topUp.creditedTotal
+        : topUp.amount;
+
     const updatedUser = await txDb.user.update({
       where: { id: userId },
       data: {
-        walletBalance: { increment: topUp.amount },
+        walletBalance: { increment: creditAmount },
       },
       select: { walletBalance: true, email: true },
     });
 
     return {
       alreadyCredited: false,
+      creditedAmount: creditAmount.toString(),
+      bonusAmount: topUp.bonusAmount.toString(),
       walletBalance: updatedUser.walletBalance.toString(),
       email: updatedUser.email,
     };
@@ -164,13 +171,20 @@ export async function verifyAndCreditKhqrTopUp(
     safeLog("info", "bakong_topup_auto_credited", {
       topUpId: topUp.id,
       amount: topUp.amount.toString(),
+      bonusAmount: topUp.bonusAmount.toString(),
+      creditedAmount: credited.creditedAmount,
       currency: topUp.currency,
     });
     if (credited.email) {
+      const creditedAmountStr = credited.creditedAmount ?? topUp.amount.toString();
+      const bonusDec = new Decimal(credited.bonusAmount || 0);
+      const displayAmount = bonusDec.gt(0)
+        ? `${creditedAmountStr} (incl. +${bonusDec.toFixed(2)} bonus)`
+        : creditedAmountStr;
       void sendTopUpApprovedEmail({
         to: credited.email,
         brandName: settings?.brandName || "Khmer Tech SMM",
-        amount: topUp.amount.toString(),
+        amount: displayAmount,
         currency: topUp.currency,
         newBalance: credited.walletBalance,
       });
@@ -181,7 +195,7 @@ export async function verifyAndCreditKhqrTopUp(
     status: "APPROVED",
     paid: true,
     alreadyCredited: credited.alreadyCredited,
-    creditedAmount: topUp.amount.toString(),
+    creditedAmount: credited.creditedAmount ?? topUp.amount.toString(),
     currency: topUp.currency,
     walletBalance: credited.walletBalance,
     message: "Payment confirmed! Your wallet has been credited automatically.",
