@@ -15,16 +15,22 @@ export async function POST(request: Request) {
   let provider: SmmProvider = "SMMGEN";
   try {
     const body = await request.json();
-    if (body?.provider === "SMMFOLLOWS") {
-      provider = "SMMFOLLOWS";
+    if (
+      body?.provider === "SMMFOLLOWS" ||
+      body?.provider === "SMMGEN" ||
+      body?.provider === "SMMLARGE"
+    ) {
+      provider = body.provider;
     }
   } catch {
     // default to SMMGEN
   }
 
-  // If SMMGEN_API_KEY is configured, import live SMMGen services for review even while SMM_MODE is still "demo"
+  // If the supplier's API key is configured, import live services for review even while SMM_MODE is still "demo"
   const forceMode =
-    provider === "SMMGEN" && hasProviderApiKey("SMMGEN") ? "LIVE" : undefined;
+    (provider === "SMMGEN" || provider === "SMMLARGE") && hasProviderApiKey(provider)
+      ? "LIVE"
+      : undefined;
 
   try {
     const client = getSmmProviderClient(provider, forceMode);

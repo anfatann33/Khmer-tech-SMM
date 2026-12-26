@@ -4,8 +4,10 @@ import { getSessionUser } from "@/lib/auth";
 import {
   getConfiguredSmmMode,
   getSmmGenApiUrl,
+  getSmmLargeApiUrl,
   hasSmmFollowsApiKey,
   hasSmmGenApiKey,
+  hasSmmLargeApiKey,
   isLiveModeReady,
   sanitizeMessage,
 } from "@/lib/env";
@@ -81,18 +83,30 @@ export default async function AdminPage() {
     ]);
 
   const mode = getConfiguredSmmMode();
-  const balanceMode = hasSmmGenApiKey() ? "LIVE" : mode;
-  let initialBalance: { ok: boolean; balance?: string; currency?: string; error?: string };
-  try {
-    if (balanceMode === "LIVE" && !hasSmmGenApiKey()) {
-      initialBalance = { ok: false, error: "SMMGEN_API_KEY is not configured." };
-    } else {
-      const bal = await getSmmProviderClient("SMMGEN", balanceMode).getBalance();
-      initialBalance = { ok: true, balance: bal.balance, currency: bal.currency };
+
+  async function fetchSupplierBalance(provider: "SMMGEN" | "SMMLARGE") {
+    const hasKey = provider === "SMMLARGE" ? hasSmmLargeApiKey() : hasSmmGenApiKey();
+    const effectiveMode = hasKey ? "LIVE" : mode;
+    try {
+      if (effectiveMode === "LIVE" && !hasKey) {
+        return {
+          ok: false,
+          error: `${provider === "SMMLARGE" ? "SMMLARGE_API_KEY" : "SMMGEN_API_KEY"} is not configured.`,
+        };
+      }
+      const bal = await getSmmProviderClient(provider, effectiveMode).getBalance();
+      return { ok: true, balance: bal.balance, currency: bal.currency };
+    } catch (err) {
+      return { ok: false, error: sanitizeMessage(err) };
     }
-  } catch (err) {
-    initialBalance = { ok: false, error: sanitizeMessage(err) };
   }
+
+  const [smmGenBalance, smmLargeBalance] = await Promise.all([
+    fetchSupplierBalance("SMMGEN"),
+    fetchSupplierBalance("SMMLARGE"),
+  ]);
+  const initialBalance =
+    settings.activeProvider === "SMMLARGE" ? smmLargeBalance : smmGenBalance;
 
   return (
     <AdminDashboardClient
@@ -213,13 +227,19 @@ export default async function AdminPage() {
         })),
       }))}
       initialBalance={initialBalance}
+      initialBalances={{
+        SMMGEN: smmGenBalance,
+        SMMLARGE: smmLargeBalance,
+      }}
       initialSalesReport={salesReport}
       providerConfig={{
         mode,
         apiUrl: getSmmGenApiUrl(),
         hasSmmGenKey: hasSmmGenApiKey(),
+        smmLargeApiUrl: getSmmLargeApiUrl(),
+        hasSmmLargeKey: hasSmmLargeApiKey(),
         hasLegacySmmFollowsKey: hasSmmFollowsApiKey(),
-        liveModeReady: isLiveModeReady("SMMGEN"),
+        liveModeReady: isLiveModeReady(settings.activeProvider),
       }}
       locale={locale}
       t={t}

@@ -4,6 +4,7 @@ import {
   getProviderApiKey,
   getProviderApiUrl,
   getProviderDisplayName,
+  getProviderEnvKeyName,
   sanitizeMessage,
 } from "@/lib/env";
 import { DemoSmmProviderClient } from "./demo-provider";
@@ -91,8 +92,7 @@ export class LiveSmmProviderClient implements SmmProviderClient {
 
   private async postForm<T>(params: Record<string, string | number | undefined>): Promise<T> {
     if (!this.apiKey) {
-      const envName =
-        this.provider === "SMMGEN" ? "SMMGEN_API_KEY" : "SMMFOLLOWS_API_KEY";
+      const envName = getProviderEnvKeyName(this.provider);
       throw new SmmProviderError(
         `${envName} is not configured on the server.`,
         "MISSING_API_KEY"
@@ -347,6 +347,12 @@ export class LiveSmmGenClient extends LiveSmmProviderClient {
   }
 }
 
+export class LiveSmmLargeClient extends LiveSmmProviderClient {
+  constructor(options?: Omit<LiveClientOptions, "provider">) {
+    super({ ...options, provider: "SMMLARGE" });
+  }
+}
+
 export class LiveSmmFollowsClient extends LiveSmmProviderClient {
   constructor(options?: Omit<LiveClientOptions, "provider">) {
     super({ ...options, provider: "SMMFOLLOWS" });
@@ -355,6 +361,7 @@ export class LiveSmmFollowsClient extends LiveSmmProviderClient {
 
 const demoClients: Record<SmmProvider, DemoSmmProviderClient> = {
   SMMGEN: new DemoSmmProviderClient("SMMGEN"),
+  SMMLARGE: new DemoSmmProviderClient("SMMLARGE"),
   SMMFOLLOWS: new DemoSmmProviderClient("SMMFOLLOWS"),
 };
 

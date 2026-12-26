@@ -1,7 +1,27 @@
 import type { ProviderMode, SmmProvider } from "@prisma/client";
 
 export function getProviderDisplayName(provider: SmmProvider): string {
-  return provider === "SMMGEN" ? "SMMGen" : "SMMFollows";
+  switch (provider) {
+    case "SMMLARGE":
+      return "SMMLarge";
+    case "SMMGEN":
+      return "SMMGen";
+    case "SMMFOLLOWS":
+    default:
+      return "SMMFollows";
+  }
+}
+
+export function getProviderEnvKeyName(provider: SmmProvider): string {
+  switch (provider) {
+    case "SMMLARGE":
+      return "SMMLARGE_API_KEY";
+    case "SMMGEN":
+      return "SMMGEN_API_KEY";
+    case "SMMFOLLOWS":
+    default:
+      return "SMMFOLLOWS_API_KEY";
+  }
 }
 
 export function getSmmGenApiUrl(): string {
@@ -14,6 +34,18 @@ export function getSmmGenApiKey(): string {
 
 export function hasSmmGenApiKey(): boolean {
   return getSmmGenApiKey().length > 0;
+}
+
+export function getSmmLargeApiUrl(): string {
+  return (process.env.SMMLARGE_API_URL || "https://smmlarge.com/api/v2").trim();
+}
+
+export function getSmmLargeApiKey(): string {
+  return (process.env.SMMLARGE_API_KEY || "").trim();
+}
+
+export function hasSmmLargeApiKey(): boolean {
+  return getSmmLargeApiKey().length > 0;
 }
 
 export function getSmmFollowsApiUrl(): string {
@@ -46,11 +78,27 @@ export const getSmmApiKey = getSmmGenApiKey;
 export const hasSmmApiKey = hasSmmGenApiKey;
 
 export function getProviderApiUrl(provider: SmmProvider): string {
-  return provider === "SMMGEN" ? getSmmGenApiUrl() : getSmmFollowsApiUrl();
+  switch (provider) {
+    case "SMMLARGE":
+      return getSmmLargeApiUrl();
+    case "SMMGEN":
+      return getSmmGenApiUrl();
+    case "SMMFOLLOWS":
+    default:
+      return getSmmFollowsApiUrl();
+  }
 }
 
 export function getProviderApiKey(provider: SmmProvider): string {
-  return provider === "SMMGEN" ? getSmmGenApiKey() : getSmmFollowsApiKey();
+  switch (provider) {
+    case "SMMLARGE":
+      return getSmmLargeApiKey();
+    case "SMMGEN":
+      return getSmmGenApiKey();
+    case "SMMFOLLOWS":
+    default:
+      return getSmmFollowsApiKey();
+  }
 }
 
 export function hasProviderApiKey(provider: SmmProvider): boolean {
@@ -84,6 +132,7 @@ export function sanitizeMessage(input: unknown): string {
 
   const secrets = [
     getSmmGenApiKey(),
+    getSmmLargeApiKey(),
     getSmmFollowsApiKey(),
     getBakongApiToken(),
   ].filter((s) => s && s.length >= 4);

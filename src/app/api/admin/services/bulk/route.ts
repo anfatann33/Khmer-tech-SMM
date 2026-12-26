@@ -6,7 +6,7 @@ import { getSessionUser } from "@/lib/auth";
 import { recordAdminAction } from "@/lib/audit";
 
 const bulkSchema = z.object({
-  provider: z.enum(["SMMGEN", "SMMFOLLOWS"]).default("SMMGEN"),
+  provider: z.enum(["SMMGEN", "SMMLARGE", "SMMFOLLOWS"]).default("SMMGEN"),
   search: z.string().trim().max(120).optional(),
   isActive: z.boolean(),
 });

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { LiveSmmFollowsClient } from "@/lib/smmfollows/client";
+import { LiveSmmFollowsClient, LiveSmmLargeClient } from "@/lib/smmfollows/client";
 import { SmmProviderError } from "@/lib/smmfollows/types";
 import {
   computeOrderTotal,
@@ -198,5 +198,96 @@ describe("LiveSmmFollowsClient (Mocked HTTP)", () => {
       { order: "101", accepted: true },
       { order: "102", accepted: false, error: "Incorrect order ID" },
     ]);
+  });
+});
+
+describe("LiveSmmLargeClient API Integration (Mocked)", () => {
+  it("targets https://smmlarge.com/api/v2 with form-encoded POST for balance, services, add, refill, cancel, and redacts API key", async () => {
+    const SECRET_KEY = "SMMLARGE_SECRET_123";
+    const capturedUrls: string[] = [];
+
+    const mockFetch = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+      capturedUrls.push(String(url));
+      expect(init?.method).toBe("POST");
+      const params = new URLSearchParams(String(init?.body));
+      expect(params.get("key")).toBe(SECRET_KEY);
+
+      const action = params.get("action");
+      if (action === "balance") {
+        return new Response(JSON.stringify({ balance: "42.15000", currency: "USD" }), {
+          status: 200,
+        });
+      }
+      if (action === "services") {
+        return new Response(
+          JSON.stringify([
+            {
+              service: 501,
+              name: "SMMLarge TikTok Views",
+              type: "Default",
+              category: "TikTok Views",
+              rate: "0.25",
+              min: "100",
+              max: "1000000",
+              refill: true,
+              cancel: true,
+            },
+          ]),
+          { status: 200 }
+        );
+      }
+      if (action === "add") {
+        expect(params.get("service")).toBe("501");
+        expect(params.get("link")).toBe("https://tiktok.com/@user/video/999");
+        expect(params.get("quantity")).toBe("1000");
+        return new Response(JSON.stringify({ order: 88001 }), { status: 200 });
+      }
+      if (action === "refill") {
+        return new Response(JSON.stringify({ refill: 9102 }), { status: 200 });
+      }
+      if (action === "cancel") {
+        return new Response(JSON.stringify([{ order: 88001, cancel: 1 }]), { status: 200 });
+      }
+      return new Response(JSON.stringify({ error: `Bad key ${SECRET_KEY}` }), { status: 400 });
+    });
+
+    const client = new LiveSmmLargeClient({
+      apiKey: SECRET_KEY,
+      fetchImpl: mockFetch as unknown as typeof fetch,
+    });
+
+    const bal = await client.getBalance();
+    expect(bal).toEqual({ balance: "42.15000", currency: "USD" });
+
+    const services = await client.getServices();
+    expect(services).toHaveLength(1);
+    expect(services[0].service).toBe(501);
+
+    const added = await client.addOrder({
+      service: 501,
+      link: "https://tiktok.com/@user/video/999",
+      quantity: 1000,
+    });
+    expect(added.order).toBe("88001");
+
+    const refill = await client.createRefill("88001");
+    expect(refill.refill).toBe("9102");
+
+    const cancels = await client.cancelOrders(["88001"]);
+    expect(cancels).toEqual([{ order: "88001", accepted: true }]);
+
+    expect(capturedUrls.every((u) => u === "https://smmlarge.com/api/v2")).toBe(true);
+
+    // Ensure secret key redaction when server echoes it in an error
+    process.env.SMMLARGE_API_KEY = SECRET_KEY;
+    try {
+      await client.getOrderStatus("99999");
+      expect.unreachable("Should have thrown SmmProviderError");
+    } catch (err) {
+      expect(err).toBeInstanceOf(SmmProviderError);
+      expect((err as Error).message).not.toContain(SECRET_KEY);
+    } finally {
+      delete process.env.SMMLARGE_API_KEY;
+    }
   });
 });

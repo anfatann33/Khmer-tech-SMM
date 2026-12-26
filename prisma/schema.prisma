@@ -47,6 +47,7 @@ enum ProviderMode {
 enum SmmProvider {
   SMMFOLLOWS
   SMMGEN
+  SMMLARGE
 }
 
 enum CancelStatus {

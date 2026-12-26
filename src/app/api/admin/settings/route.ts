@@ -6,8 +6,10 @@ import { getSessionUser } from "@/lib/auth";
 import {
   getConfiguredSmmMode,
   getSmmGenApiUrl,
+  getSmmLargeApiUrl,
   hasSmmFollowsApiKey,
   hasSmmGenApiKey,
+  hasSmmLargeApiKey,
   isLiveModeReady,
 } from "@/lib/env";
 import { recordAdminAction } from "@/lib/audit";
@@ -85,8 +87,10 @@ export async function GET() {
       mode: getConfiguredSmmMode(),
       apiUrl: getSmmGenApiUrl(),
       hasSmmGenKey: hasSmmGenApiKey(),
+      smmLargeApiUrl: getSmmLargeApiUrl(),
+      hasSmmLargeKey: hasSmmLargeApiKey(),
       hasLegacySmmFollowsKey: hasSmmFollowsApiKey(),
-      liveModeReady: isLiveModeReady("SMMGEN"),
+      liveModeReady: isLiveModeReady(settings.activeProvider),
     },
   });
 }

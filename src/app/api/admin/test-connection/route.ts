@@ -3,6 +3,7 @@ import { getSessionUser } from "@/lib/auth";
 import {
   getConfiguredSmmMode,
   getProviderDisplayName,
+  getProviderEnvKeyName,
   hasProviderApiKey,
   sanitizeMessage,
 } from "@/lib/env";
@@ -29,8 +30,12 @@ export async function POST(request: Request) {
   let provider: SmmProvider = "SMMGEN";
   try {
     const body = await request.json();
-    if (body?.provider === "SMMFOLLOWS") {
-      provider = "SMMFOLLOWS";
+    if (
+      body?.provider === "SMMFOLLOWS" ||
+      body?.provider === "SMMGEN" ||
+      body?.provider === "SMMLARGE"
+    ) {
+      provider = body.provider;
     }
   } catch {
     // default to SMMGEN
@@ -38,11 +43,13 @@ export async function POST(request: Request) {
 
   const mode = getConfiguredSmmMode();
   const providerName = getProviderDisplayName(provider);
-  const envVar = provider === "SMMGEN" ? "SMMGEN_API_KEY" : "SMMFOLLOWS_API_KEY";
+  const envVar = getProviderEnvKeyName(provider);
 
-  // Allow testing live SMMGen balance immediately if the key is configured, even while SMM_MODE is "demo"!
+  // Allow testing live balance immediately if the supplier key is configured, even while SMM_MODE is "demo"!
   const effectiveMode =
-    provider === "SMMGEN" && hasProviderApiKey("SMMGEN") ? "LIVE" : mode;
+    (provider === "SMMGEN" || provider === "SMMLARGE") && hasProviderApiKey(provider)
+      ? "LIVE"
+      : mode;
 
   if (effectiveMode === "LIVE" && !hasProviderApiKey(provider)) {
     return NextResponse.json(

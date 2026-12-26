@@ -41,7 +41,7 @@ export async function POST(
   if (parsed.data.action === "ATTACH_PROVIDER_ID") {
     if (!parsed.data.providerOrderId) {
       return NextResponse.json(
-        { error: "Please provide the supplier order ID found on SMMFollows." },
+        { error: "Please provide the supplier order ID found on the supplier panel." },
         { status: 400 }
       );
     }

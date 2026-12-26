@@ -11,6 +11,7 @@ import {
   refreshSingleOrderStatus,
   submitOrderToProvider,
 } from "@/lib/fulfillment";
+import type { SmmProvider } from "@prisma/client";
 import type { SmmProviderClient } from "@/lib/smmfollows/types";
 
 describe("SMMGen Migration, Shared Service IDs & Legacy Preservation", () => {
@@ -19,7 +20,7 @@ describe("SMMGen Migration, Shared Service IDs & Legacy Preservation", () => {
   let customerId = "";
   let legacyServiceId = "";
   let smmgenServiceId = "";
-  let prevActiveProvider: "SMMFOLLOWS" | "SMMGEN" = "SMMFOLLOWS";
+  let prevActiveProvider: SmmProvider = "SMMFOLLOWS";
 
   beforeAll(async () => {
     const currentSettings = await prisma.storeSettings.findUnique({

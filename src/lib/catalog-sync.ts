@@ -225,6 +225,13 @@ export async function syncCatalogFromProvider(
   };
 }
 
+export interface ActivateProviderSummary {
+  activeProvider: "SMMGEN" | "SMMLARGE";
+  deactivatedOtherServices: number;
+  flaggedOtherOrders: number;
+  activeProviderServices: number;
+}
+
 export interface ActivateSmmGenSummary {
   activeProvider: "SMMGEN";
   deactivatedLegacyServices: number;
@@ -233,32 +240,35 @@ export interface ActivateSmmGenSummary {
 }
 
 /**
- * Activates SMMGen as the active supplier for new orders:
- * 1. Updates StoreSettings.activeProvider = "SMMGEN"
- * 2. Takes all SMMFollows services out of new checkout (isActive = false)
- * 3. Flags any pending, unsubmitted legacy SMMFollows orders for admin review
+ * Switches the store's active checkout supplier (`SMMGEN` or `SMMLARGE`):
+ * 1. Updates StoreSettings.activeProvider = targetProvider
+ * 2. Takes other suppliers' services out of new checkout (isActive = false)
+ * 3. Flags any pending, unsubmitted orders from inactive suppliers for admin review
  */
-export async function activateSmmGenProvider(): Promise<ActivateSmmGenSummary> {
+export async function activateStoreProvider(
+  targetProvider: "SMMGEN" | "SMMLARGE"
+): Promise<ActivateProviderSummary> {
   const now = new Date();
+  const targetLabel = targetProvider === "SMMLARGE" ? "SMMLarge" : "SMMGen";
 
-  const [, deactivatedServices, flaggedOrders, activeSmmGenServices] =
+  const [, deactivatedServices, flaggedOrders, activeProviderServices] =
     await prisma.$transaction([
       prisma.storeSettings.upsert({
         where: { id: "default" },
         create: {
           id: "default",
           brandName: "Khmer Tech SMM",
-          activeProvider: "SMMGEN",
-          smmgenActivatedAt: now,
+          activeProvider: targetProvider,
+          ...(targetProvider === "SMMGEN" ? { smmgenActivatedAt: now } : {}),
         },
         update: {
-          activeProvider: "SMMGEN",
-          smmgenActivatedAt: now,
+          activeProvider: targetProvider,
+          ...(targetProvider === "SMMGEN" ? { smmgenActivatedAt: now } : {}),
         },
       }),
       prisma.service.updateMany({
         where: {
-          provider: "SMMFOLLOWS",
+          provider: { not: targetProvider },
           isActive: true,
         },
         data: {
@@ -267,7 +277,7 @@ export async function activateSmmGenProvider(): Promise<ActivateSmmGenSummary> {
       }),
       prisma.order.updateMany({
         where: {
-          provider: "SMMFOLLOWS",
+          provider: { not: targetProvider },
           providerOrderId: null,
           paymentStatus: { notIn: ["REJECTED", "REFUNDED"] },
           fulfillmentStatus: {
@@ -277,13 +287,12 @@ export async function activateSmmGenProvider(): Promise<ActivateSmmGenSummary> {
         data: {
           fulfillmentStatus: "NEEDS_REVIEW",
           needsAdminReview: true,
-          reviewReason:
-            "Legacy SMMFollows order was not submitted before activating SMMGen. Review and refund or recreate under an SMMGen service — never auto-submit to SMMGen.",
+          reviewReason: `Order belongs to another supplier and was not submitted before activating ${targetLabel}. Review and refund or recreate under an ${targetLabel} service — never auto-submit to ${targetLabel}.`,
         },
       }),
       prisma.service.count({
         where: {
-          provider: "SMMGEN",
+          provider: targetProvider,
           isActive: true,
           isProviderAvailable: true,
           isTypeSupported: true,
@@ -292,9 +301,25 @@ export async function activateSmmGenProvider(): Promise<ActivateSmmGenSummary> {
     ]);
 
   return {
+    activeProvider: targetProvider,
+    deactivatedOtherServices: deactivatedServices.count,
+    flaggedOtherOrders: flaggedOrders.count,
+    activeProviderServices,
+  };
+}
+
+/**
+ * Activates SMMGen as the active supplier for new orders:
+ * 1. Updates StoreSettings.activeProvider = "SMMGEN"
+ * 2. Takes all other supplier services out of new checkout (isActive = false)
+ * 3. Flags any pending, unsubmitted other-supplier orders for admin review
+ */
+export async function activateSmmGenProvider(): Promise<ActivateSmmGenSummary> {
+  const res = await activateStoreProvider("SMMGEN");
+  return {
     activeProvider: "SMMGEN",
-    deactivatedLegacyServices: deactivatedServices.count,
-    flaggedLegacyOrders: flaggedOrders.count,
-    activeSmmGenServices,
+    deactivatedLegacyServices: res.deactivatedOtherServices,
+    flaggedLegacyOrders: res.flaggedOtherOrders,
+    activeSmmGenServices: res.activeProviderServices,
   };
 }

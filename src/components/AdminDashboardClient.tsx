@@ -164,11 +164,17 @@ interface AdminDashboardClientProps {
   initialTopUps: AdminTopUpRow[];
   initialTickets: AdminTicketRow[];
   initialBalance: { ok: boolean; balance?: string; currency?: string; error?: string };
+  initialBalances?: {
+    SMMGEN: { ok: boolean; balance?: string; currency?: string; error?: string };
+    SMMLARGE: { ok: boolean; balance?: string; currency?: string; error?: string };
+  };
   initialSalesReport: AdminSalesReport;
   providerConfig: {
     mode: "DEMO" | "LIVE";
     apiUrl: string;
     hasSmmGenKey: boolean;
+    smmLargeApiUrl: string;
+    hasSmmLargeKey: boolean;
     hasLegacySmmFollowsKey: boolean;
     liveModeReady: boolean;
   };
@@ -177,6 +183,13 @@ interface AdminDashboardClientProps {
 }
 
 function ProviderBadge({ provider }: { provider: SmmProvider }) {
+  if (provider === "SMMLARGE") {
+    return (
+      <span className="inline-flex px-2 py-0.5 rounded text-[10px] font-bold bg-indigo-50 text-indigo-800 border border-indigo-200">
+        SMMLarge
+      </span>
+    );
+  }
   return provider === "SMMGEN" ? (
     <span className="inline-flex px-2 py-0.5 rounded text-[10px] font-bold bg-teal-50 text-teal-800 border border-teal-200">
       SMMGen
@@ -196,6 +209,7 @@ export function AdminDashboardClient({
   initialTopUps,
   initialTickets,
   initialBalance,
+  initialBalances,
   initialSalesReport,
   providerConfig,
   locale,
@@ -223,7 +237,17 @@ export function AdminDashboardClient({
   const [services, setServices] = useState<AdminServiceRow[]>(initialServices);
   const [settings, setSettings] = useState<AdminSettingsState>(initialSettings);
   const [auditLogs, setAuditLogs] = useState<AdminAuditRow[]>(initialAuditLogs);
-  const [balanceState, setBalanceState] = useState(initialBalance);
+  const [balances, setBalances] = useState<{
+    SMMGEN: { ok: boolean; balance?: string; currency?: string; error?: string };
+    SMMLARGE: { ok: boolean; balance?: string; currency?: string; error?: string };
+  }>(
+    initialBalances ?? {
+      SMMGEN: initialBalance,
+      SMMLARGE: { ok: false, error: "Not checked yet" },
+    }
+  );
+  const balanceState =
+    settings.activeProvider === "SMMLARGE" ? balances.SMMLARGE : balances.SMMGEN;
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [banner, setBanner] = useState<{ type: "ok" | "error"; text: string } | null>(null);
   const [attachIds, setAttachIds] = useState<Record<string, string>>({});
@@ -260,6 +284,8 @@ export function AdminDashboardClient({
   const smmgenPublishedCount = services.filter(
     (s) => s.provider === "SMMGEN" && s.isActive && s.isProviderAvailable && s.isTypeSupported
   ).length;
+  const smmlargeTotalCount = services.filter((s) => s.provider === "SMMLARGE").length;
+  const smmfollowsTotalCount = services.filter((s) => s.provider === "SMMFOLLOWS").length;
 
   const filteredOrders = orders.filter((o) => {
     if (orderFilter === "pending_payment") return o.paymentStatus === "PENDING_REVIEW";
@@ -430,26 +456,28 @@ export function AdminDashboardClient({
     }
   }
 
-  async function handleSyncServices() {
-    setBusyKey("sync-services");
+  async function handleSyncServices(targetProvider: "SMMGEN" | "SMMLARGE" = "SMMGEN") {
+    const label = targetProvider === "SMMLARGE" ? "SMMLarge" : "SMMGen";
+    setBusyKey(`sync:${targetProvider}`);
     setBanner(null);
     try {
       const res = await fetch("/api/admin/services/sync", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ provider: "SMMGEN" }),
+        body: JSON.stringify({ provider: targetProvider }),
       });
       const data = await res.json();
       if (!res.ok) {
-        setBanner({ type: "error", text: data.error || "SMMGen service sync failed." });
+        setBanner({ type: "error", text: data.error || `${label} service sync failed.` });
       } else {
         const s = data.summary;
         setBanner({
           type: "ok",
-          text: `Imported ${s.totalFromProvider} SMMGen services (${s.mode}): ${s.created} new (unpublished for review), ${s.updated} updated, ${s.markedUnavailable} marked unavailable.`,
+          text: `Imported ${s.totalFromProvider} ${label} services (${s.mode}): ${s.created} new (unpublished for review), ${s.updated} updated, ${s.markedUnavailable} marked unavailable.`,
         });
         setTab("services");
-        setServiceProviderFilter("SMMGEN");
+        setServiceProviderFilter(targetProvider);
+        setServicePage(1);
         await reloadServices();
         await reloadOrdersAndAudit();
       }
@@ -458,26 +486,31 @@ export function AdminDashboardClient({
     }
   }
 
-  async function handleActivateSmmGen() {
-    setBusyKey("activate-smmgen");
+  async function handleActivateProvider(targetProvider: "SMMGEN" | "SMMLARGE") {
+    const label = targetProvider === "SMMLARGE" ? "SMMLarge" : "SMMGen";
+    setBusyKey(`activate:${targetProvider}`);
     setBanner(null);
     try {
-      const res = await fetch("/api/admin/provider/activate-smmgen", {
+      const res = await fetch("/api/admin/provider/activate", {
         method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ provider: targetProvider }),
       });
       const data = await res.json();
       if (!res.ok) {
-        setBanner({ type: "error", text: data.error || "Failed to activate SMMGen." });
+        setBanner({ type: "error", text: data.error || `Failed to activate ${label}.` });
       } else {
         const s = data.summary;
         setSettings((prev) => ({
           ...prev,
-          activeProvider: "SMMGEN",
-          smmgenActivatedAt: new Date().toISOString(),
+          activeProvider: targetProvider,
+          ...(targetProvider === "SMMGEN"
+            ? { smmgenActivatedAt: new Date().toISOString() }
+            : {}),
         }));
         setBanner({
           type: "ok",
-          text: `SMMGen is now active for new orders! Deactivated ${s.deactivatedLegacyServices} legacy SMMFollows service(s), flagged ${s.flaggedLegacyOrders} unsubmitted legacy order(s) for review. Published SMMGen services: ${s.activeSmmGenServices}.`,
+          text: `${label} is now active for new orders! Deactivated ${s.deactivatedOtherServices} other supplier service(s), flagged ${s.flaggedOtherOrders} unsubmitted order(s) for review. Published ${label} services: ${s.activeProviderServices}.`,
         });
         await reloadServices();
         await reloadOrdersAndAudit();
@@ -511,8 +544,16 @@ export function AdminDashboardClient({
   }
 
   async function handleBulkPublish(isActive: boolean) {
-    const provider =
-      serviceProviderFilter === "SMMFOLLOWS" ? "SMMFOLLOWS" : "SMMGEN";
+    const provider: SmmProvider =
+      serviceProviderFilter === "SMMFOLLOWS"
+        ? "SMMFOLLOWS"
+        : serviceProviderFilter === "SMMLARGE"
+          ? "SMMLARGE"
+          : serviceProviderFilter === "SMMGEN"
+            ? "SMMGEN"
+            : settings.activeProvider === "SMMLARGE"
+              ? "SMMLARGE"
+              : "SMMGEN";
     setBusyKey(isActive ? "bulk-pub" : "bulk-unpub");
     setBanner(null);
     try {
@@ -670,24 +711,31 @@ export function AdminDashboardClient({
     }
   }
 
-  async function handleTestConnection() {
-    setBusyKey("test-conn");
+  async function handleTestConnection(targetProvider: "SMMGEN" | "SMMLARGE" = "SMMGEN") {
+    const label = targetProvider === "SMMLARGE" ? "SMMLarge" : "SMMGen";
+    setBusyKey(`test:${targetProvider}`);
     setBanner(null);
     try {
       const res = await fetch("/api/admin/test-connection", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ provider: "SMMGEN" }),
+        body: JSON.stringify({ provider: targetProvider }),
       });
       const data = await res.json();
       if (!res.ok || !data.ok) {
-        setBalanceState({ ok: false, error: data.error || "Connection failed" });
-        setBanner({ type: "error", text: data.error || "SMMGen API connection test failed." });
+        setBalances((prev) => ({
+          ...prev,
+          [targetProvider]: { ok: false, error: data.error || "Connection failed" },
+        }));
+        setBanner({ type: "error", text: data.error || `${label} API connection test failed.` });
       } else {
-        setBalanceState({ ok: true, balance: data.balance, currency: data.currency });
+        setBalances((prev) => ({
+          ...prev,
+          [targetProvider]: { ok: true, balance: data.balance, currency: data.currency },
+        }));
         setBanner({
           type: "ok",
-          text: `SMMGen Connection OK (${data.mode} mode). Balance: ${data.balance} ${data.currency}.`,
+          text: `${label} Connection OK (${data.mode} mode). Balance: ${data.balance} ${data.currency}.`,
         });
       }
       await reloadOrdersAndAudit();
@@ -708,18 +756,27 @@ export function AdminDashboardClient({
             <ProviderBadge provider={settings.activeProvider} />
           </div>
           <p className="text-xs text-slate-500 mt-0.5">
-            Mode: <strong>{providerConfig.mode}</strong> · Primary API: {providerConfig.apiUrl}
+            Mode: <strong>{providerConfig.mode}</strong> · Active API:{" "}
+            {settings.activeProvider === "SMMLARGE"
+              ? providerConfig.smmLargeApiUrl
+              : providerConfig.apiUrl}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
             disabled={busyKey !== null}
-            onClick={handleTestConnection}
+            onClick={() =>
+              handleTestConnection(
+                settings.activeProvider === "SMMLARGE" ? "SMMLARGE" : "SMMGEN"
+              )
+            }
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-800 hover:bg-slate-50 cursor-pointer"
           >
             <PlugZap className="w-4 h-4 text-teal-700" />
-            {busyKey === "test-conn" ? t.admin.testing : t.admin.testConnection}
+            {busyKey === "test:SMMGEN" || busyKey === "test:SMMLARGE"
+              ? t.admin.testing
+              : t.admin.testConnection}
           </button>
           <button
             type="button"
@@ -733,47 +790,75 @@ export function AdminDashboardClient({
           <button
             type="button"
             disabled={busyKey !== null}
-            onClick={handleSyncServices}
+            onClick={() => handleSyncServices("SMMGEN")}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-teal-700 text-white text-xs font-semibold hover:bg-teal-800 cursor-pointer"
           >
-            <RefreshCw className={`w-4 h-4 ${busyKey === "sync-services" ? "animate-spin" : ""}`} />
-            {busyKey === "sync-services" ? t.admin.syncing : t.admin.syncServices}
+            <RefreshCw className={`w-4 h-4 ${busyKey === "sync:SMMGEN" ? "animate-spin" : ""}`} />
+            {busyKey === "sync:SMMGEN" ? t.admin.syncing : "Import SMMGen"}
+          </button>
+          <button
+            type="button"
+            disabled={busyKey !== null}
+            onClick={() => handleSyncServices("SMMLARGE")}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-700 text-white text-xs font-semibold hover:bg-indigo-800 cursor-pointer"
+          >
+            <RefreshCw className={`w-4 h-4 ${busyKey === "sync:SMMLARGE" ? "animate-spin" : ""}`} />
+            {busyKey === "sync:SMMLARGE" ? t.admin.syncing : "Import SMMLarge"}
           </button>
           {settings.activeProvider !== "SMMGEN" && (
             <button
               type="button"
               disabled={busyKey !== null}
-              onClick={handleActivateSmmGen}
+              onClick={() => handleActivateProvider("SMMGEN")}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 cursor-pointer"
             >
               <ArrowRightLeft className="w-4 h-4" />
               Activate SMMGen
             </button>
           )}
+          {settings.activeProvider !== "SMMLARGE" && (
+            <button
+              type="button"
+              disabled={busyKey !== null}
+              onClick={() => handleActivateProvider("SMMLARGE")}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 cursor-pointer"
+            >
+              <ArrowRightLeft className="w-4 h-4" />
+              Activate SMMLarge
+            </button>
+          )}
         </div>
       </div>
 
-      {/* Migration Callout if SMMGen not yet activated */}
-      {settings.activeProvider !== "SMMGEN" && (
+      {/* Legacy SMMFollows Migration Callout */}
+      {settings.activeProvider === "SMMFOLLOWS" && (
         <div className="rounded-2xl bg-teal-50 border border-teal-200 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-teal-950">
           <div>
-            <div className="font-bold text-sm">Ready to switch new orders to SMMGen</div>
+            <div className="font-bold text-sm">Ready to switch new orders from legacy SMMFollows</div>
             <p className="mt-0.5 text-teal-900">
-              1. Click <strong>Test API Connection</strong> to verify your SMMGen balance. 2. Click{" "}
-              <strong>Import SMMGen Services</strong> ({smmgenTotalCount} imported,{" "}
-              {smmgenPublishedCount} published) and review retail prices. 3. Click{" "}
-              <strong>Activate SMMGen</strong> to retire SMMFollows from new checkout and flag any
-              unsubmitted legacy orders for review.
+              Import services from <strong>SMMGen</strong> ({smmgenTotalCount} imported,{" "}
+              {smmgenPublishedCount} published) or <strong>SMMLarge</strong> ({smmlargeTotalCount} imported),
+              then activate your preferred supplier for checkout.
             </p>
           </div>
-          <button
-            type="button"
-            disabled={busyKey !== null}
-            onClick={handleActivateSmmGen}
-            className="px-4 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white font-bold shrink-0 cursor-pointer"
-          >
-            Activate SMMGen
-          </button>
+          <div className="flex flex-wrap gap-2 shrink-0">
+            <button
+              type="button"
+              disabled={busyKey !== null}
+              onClick={() => handleActivateProvider("SMMGEN")}
+              className="px-4 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white font-bold cursor-pointer"
+            >
+              Activate SMMGen
+            </button>
+            <button
+              type="button"
+              disabled={busyKey !== null}
+              onClick={() => handleActivateProvider("SMMLARGE")}
+              className="px-4 py-2 rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white font-bold cursor-pointer"
+            >
+              Activate SMMLarge
+            </button>
+          </div>
         </div>
       )}
 
@@ -781,7 +866,9 @@ export function AdminDashboardClient({
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs">
           <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
-            <span>SMMGen Balance (Admin Only)</span>
+            <span>
+              {settings.activeProvider === "SMMLARGE" ? "SMMLarge" : "SMMGen"} Balance (Admin Only)
+            </span>
             <Wallet className="w-4 h-4 text-teal-600" />
           </div>
           <div className="mt-2 text-2xl font-extrabold text-slate-900">
@@ -791,8 +878,19 @@ export function AdminDashboardClient({
           </div>
           <div className="text-[11px] text-slate-500 mt-1">
             {balanceState.ok
-              ? `SMMGen (${providerConfig.hasSmmGenKey ? "LIVE" : providerConfig.mode})`
+              ? `${settings.activeProvider === "SMMLARGE" ? "SMMLarge" : "SMMGen"} (${
+                  (settings.activeProvider === "SMMLARGE"
+                    ? providerConfig.hasSmmLargeKey
+                    : providerConfig.hasSmmGenKey)
+                    ? "LIVE"
+                    : providerConfig.mode
+                })`
               : balanceState.error}
+          </div>
+          <div className="text-[10px] text-slate-400 mt-0.5">
+            {settings.activeProvider === "SMMLARGE"
+              ? `SMMGen: ${balances.SMMGEN.ok && balances.SMMGEN.balance ? `${balances.SMMGEN.balance} ${balances.SMMGEN.currency || "USD"}` : "Not set"}`
+              : `SMMLarge: ${balances.SMMLARGE.ok && balances.SMMLARGE.balance ? `${balances.SMMLARGE.balance} ${balances.SMMLARGE.currency || "USD"}` : "Not set"}`}
           </div>
         </div>
 
@@ -1537,11 +1635,9 @@ export function AdminDashboardClient({
               {(
                 [
                   ["ALL", `All Providers (${services.length})`],
+                  ["SMMLARGE", `SMMLarge (${smmlargeTotalCount})`],
                   ["SMMGEN", `SMMGen (${smmgenTotalCount})`],
-                  [
-                    "SMMFOLLOWS",
-                    `SMMFollows Legacy (${services.length - smmgenTotalCount})`,
-                  ],
+                  ["SMMFOLLOWS", `SMMFollows Legacy (${smmfollowsTotalCount})`],
                 ] as const
               ).map(([key, label]) => (
                 <button
@@ -1981,9 +2077,9 @@ export function AdminDashboardClient({
             </button>
           </form>
 
-          <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs space-y-4 h-fit">
-            <h2 className="text-lg font-extrabold text-slate-900">SMMGen API Status</h2>
-            <dl className="space-y-2.5 text-xs">
+          <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-xs space-y-5 h-fit">
+            <h2 className="text-lg font-extrabold text-slate-900">Supplier API Connections</h2>
+            <dl className="space-y-2 text-xs">
               <div className="flex justify-between">
                 <dt className="text-slate-500">Active Checkout Supplier</dt>
                 <dd className="font-bold text-slate-900">{settings.activeProvider}</dd>
@@ -1993,9 +2089,9 @@ export function AdminDashboardClient({
                 <dd className="font-bold text-slate-900">{providerConfig.mode}</dd>
               </div>
               <div className="flex justify-between">
-                <dt className="text-slate-500">SMMGEN_API_KEY</dt>
-                <dd className="font-bold text-slate-900">
-                  {providerConfig.hasSmmGenKey ? "Configured (Server Only)" : "Not Set"}
+                <dt className="text-slate-500">Last Sync</dt>
+                <dd className="text-slate-700">
+                  {formatPhnomPenhDateTime(settings.lastProviderSyncAt, locale)}
                 </dd>
               </div>
               <div className="flex justify-between">
@@ -2004,31 +2100,135 @@ export function AdminDashboardClient({
                   {providerConfig.hasLegacySmmFollowsKey ? "Configured" : "Not Set (Cached Status)"}
                 </dd>
               </div>
-              <div className="flex justify-between">
-                <dt className="text-slate-500">SMMGen Endpoint</dt>
-                <dd className="font-mono text-slate-700 truncate max-w-[175px]">
-                  {providerConfig.apiUrl}
-                </dd>
-              </div>
-              <div className="flex justify-between">
-                <dt className="text-slate-500">Last Sync</dt>
-                <dd className="text-slate-700">
-                  {formatPhnomPenhDateTime(settings.lastProviderSyncAt, locale)}
-                </dd>
-              </div>
             </dl>
-            <button
-              type="button"
-              disabled={busyKey !== null}
-              onClick={handleTestConnection}
-              className="w-full py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center justify-center gap-2 cursor-pointer"
-            >
-              <PlugZap className="w-4 h-4" />
-              {busyKey === "test-conn" ? t.admin.testing : t.admin.testConnection}
-            </button>
+
+            {/* SMMLarge Card */}
+            <div className="p-3.5 rounded-xl border border-indigo-200 bg-indigo-50/40 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-extrabold text-indigo-950">SMMLarge</span>
+                {settings.activeProvider === "SMMLARGE" && (
+                  <span className="px-2 py-0.5 rounded bg-indigo-600 text-white text-[10px] font-bold">
+                    ACTIVE
+                  </span>
+                )}
+              </div>
+              <dl className="space-y-1 text-[11px]">
+                <div className="flex justify-between gap-2">
+                  <dt className="text-slate-500">SMMLARGE_API_KEY</dt>
+                  <dd className="font-bold text-slate-900">
+                    {providerConfig.hasSmmLargeKey ? "Configured" : "Not Set"}
+                  </dd>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <dt className="text-slate-500">Endpoint</dt>
+                  <dd className="font-mono text-slate-700 truncate max-w-[170px]">
+                    {providerConfig.smmLargeApiUrl}
+                  </dd>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <dt className="text-slate-500">Balance</dt>
+                  <dd className="font-bold text-slate-900">
+                    {balances.SMMLARGE.ok && balances.SMMLARGE.balance
+                      ? `${balances.SMMLARGE.balance} ${balances.SMMLARGE.currency || "USD"}`
+                      : "—"}
+                  </dd>
+                </div>
+              </dl>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  disabled={busyKey !== null}
+                  onClick={() => handleTestConnection("SMMLARGE")}
+                  className="py-2 rounded-lg bg-white border border-indigo-200 hover:bg-indigo-50 text-indigo-900 text-[11px] font-bold cursor-pointer"
+                >
+                  {busyKey === "test:SMMLARGE" ? "Testing..." : "Test SMMLarge"}
+                </button>
+                <button
+                  type="button"
+                  disabled={busyKey !== null}
+                  onClick={() => handleSyncServices("SMMLARGE")}
+                  className="py-2 rounded-lg bg-indigo-700 hover:bg-indigo-800 text-white text-[11px] font-bold cursor-pointer"
+                >
+                  {busyKey === "sync:SMMLARGE" ? "Syncing..." : "Import SMMLarge"}
+                </button>
+              </div>
+              {settings.activeProvider !== "SMMLARGE" && (
+                <button
+                  type="button"
+                  disabled={busyKey !== null}
+                  onClick={() => handleActivateProvider("SMMLARGE")}
+                  className="w-full py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-bold cursor-pointer"
+                >
+                  {busyKey === "activate:SMMLARGE" ? "Switching..." : "Switch Checkout to SMMLarge"}
+                </button>
+              )}
+            </div>
+
+            {/* SMMGen Card */}
+            <div className="p-3.5 rounded-xl border border-teal-200 bg-teal-50/40 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-extrabold text-teal-950">SMMGen</span>
+                {settings.activeProvider === "SMMGEN" && (
+                  <span className="px-2 py-0.5 rounded bg-teal-700 text-white text-[10px] font-bold">
+                    ACTIVE
+                  </span>
+                )}
+              </div>
+              <dl className="space-y-1 text-[11px]">
+                <div className="flex justify-between gap-2">
+                  <dt className="text-slate-500">SMMGEN_API_KEY</dt>
+                  <dd className="font-bold text-slate-900">
+                    {providerConfig.hasSmmGenKey ? "Configured" : "Not Set"}
+                  </dd>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <dt className="text-slate-500">Endpoint</dt>
+                  <dd className="font-mono text-slate-700 truncate max-w-[170px]">
+                    {providerConfig.apiUrl}
+                  </dd>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <dt className="text-slate-500">Balance</dt>
+                  <dd className="font-bold text-slate-900">
+                    {balances.SMMGEN.ok && balances.SMMGEN.balance
+                      ? `${balances.SMMGEN.balance} ${balances.SMMGEN.currency || "USD"}`
+                      : "—"}
+                  </dd>
+                </div>
+              </dl>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  disabled={busyKey !== null}
+                  onClick={() => handleTestConnection("SMMGEN")}
+                  className="py-2 rounded-lg bg-white border border-teal-200 hover:bg-teal-50 text-teal-900 text-[11px] font-bold cursor-pointer"
+                >
+                  {busyKey === "test:SMMGEN" ? "Testing..." : "Test SMMGen"}
+                </button>
+                <button
+                  type="button"
+                  disabled={busyKey !== null}
+                  onClick={() => handleSyncServices("SMMGEN")}
+                  className="py-2 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-[11px] font-bold cursor-pointer"
+                >
+                  {busyKey === "sync:SMMGEN" ? "Syncing..." : "Import SMMGen"}
+                </button>
+              </div>
+              {settings.activeProvider !== "SMMGEN" && (
+                <button
+                  type="button"
+                  disabled={busyKey !== null}
+                  onClick={() => handleActivateProvider("SMMGEN")}
+                  className="w-full py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-bold cursor-pointer"
+                >
+                  {busyKey === "activate:SMMGEN" ? "Switching..." : "Switch Checkout to SMMGen"}
+                </button>
+              )}
+            </div>
+
             <p className="text-[11px] text-slate-500 leading-relaxed">
-              Calls read-only <code>action=balance</code> on <code>my.smmgen.com/api/v2</code>.
-              Never places an order. Keys are read only from server environment variables.
+              Test buttons call read-only <code>action=balance</code> on the supplier API and never
+              place an order. Keys are read only from server environment variables.
             </p>
           </div>
         </div>

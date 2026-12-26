@@ -290,6 +290,64 @@ function nextDemoStatus(state: DemoOrderState): SmmOrderStatusItem {
   };
 }
 
+export const DEMO_SMMLARGE_SERVICES: SmmServiceItem[] = [
+  {
+    service: 1001,
+    name: "SMMLarge TikTok Followers [Fast · 30D Refill]",
+    type: "Default",
+    category: "TikTok Followers",
+    rate: "1.45",
+    min: "50",
+    max: "100000",
+    refill: true,
+    cancel: true,
+  },
+  {
+    service: 1002,
+    name: "SMMLarge Instagram Followers [Global · Instant]",
+    type: "Default",
+    category: "Instagram Followers",
+    rate: "0.95",
+    min: "50",
+    max: "100000",
+    refill: true,
+    cancel: true,
+  },
+  {
+    service: 2001,
+    name: "SMMLarge Facebook Page Likes & Followers [Refill]",
+    type: "Default",
+    category: "Facebook Page Followers",
+    rate: "1.85",
+    min: "100",
+    max: "50000",
+    refill: true,
+    cancel: true,
+  },
+  {
+    service: 2002,
+    name: "SMMLarge YouTube High-Retention Views [30D Refill]",
+    type: "Default",
+    category: "YouTube Views",
+    rate: "1.50",
+    min: "100",
+    max: "200000",
+    refill: true,
+    cancel: false,
+  },
+  {
+    service: 3001,
+    name: "SMMLarge Telegram Channel Members [Non-Drop]",
+    type: "Default",
+    category: "Telegram Members",
+    rate: "1.25",
+    min: "100",
+    max: "100000",
+    refill: true,
+    cancel: true,
+  },
+];
+
 export class DemoSmmProviderClient implements SmmProviderClient {
   public readonly mode = "DEMO" as const;
   public readonly provider: SmmProvider;
@@ -299,7 +357,9 @@ export class DemoSmmProviderClient implements SmmProviderClient {
   }
 
   private catalog(): SmmServiceItem[] {
-    return this.provider === "SMMGEN" ? DEMO_SMMGEN_SERVICES : DEMO_SERVICES;
+    if (this.provider === "SMMLARGE") return DEMO_SMMLARGE_SERVICES;
+    if (this.provider === "SMMGEN") return DEMO_SMMGEN_SERVICES;
+    return DEMO_SERVICES;
   }
 
   private key(orderId: string): string {
@@ -311,8 +371,14 @@ export class DemoSmmProviderClient implements SmmProviderClient {
   }
 
   async getBalance(): Promise<SmmBalanceResponse> {
+    const balance =
+      this.provider === "SMMLARGE"
+        ? "312.50000"
+        : this.provider === "SMMGEN"
+          ? "185.40000"
+          : "248.75000";
     return {
-      balance: this.provider === "SMMGEN" ? "185.40000" : "248.75000",
+      balance,
       currency: "USD",
     };
   }

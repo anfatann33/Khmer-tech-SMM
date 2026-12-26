@@ -90,10 +90,10 @@ export async function submitOrderToProvider(
     prisma.storeSettings.findUnique({ where: { id: "default" } }),
   ]);
 
-  // Safety guard: never auto-submit legacy SMMFollows orders once SMMGen is activated
+  // Safety guard: never auto-submit an unsubmitted order whose supplier is no longer active
   if (
-    preCheck.provider === "SMMFOLLOWS" &&
-    settings?.activeProvider === "SMMGEN" &&
+    settings?.activeProvider &&
+    preCheck.provider !== settings.activeProvider &&
     !clientOverride
   ) {
     const flagged = await prisma.order.update({
@@ -101,14 +101,13 @@ export async function submitOrderToProvider(
       data: {
         fulfillmentStatus: "NEEDS_REVIEW",
         needsAdminReview: true,
-        reviewReason:
-          "Legacy SMMFollows order cannot be auto-submitted after SMMGen activation. Review and refund or recreate under SMMGen.",
+        reviewReason: `Order belongs to ${preCheck.provider} and cannot be auto-submitted while ${settings.activeProvider} is active. Review and refund or recreate under an active service.`,
       },
     });
     return {
       ok: false,
       needsReview: true,
-      error: flagged.reviewReason ?? "Legacy order requires admin review.",
+      error: flagged.reviewReason ?? "Inactive supplier order requires admin review.",
       order: flagged,
     };
   }

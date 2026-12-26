@@ -1,0 +1,2 @@
+-- AlterEnum
+ALTER TYPE "SmmProvider" ADD VALUE IF NOT EXISTS 'SMMLARGE';
