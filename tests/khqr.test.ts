@@ -111,4 +111,42 @@ describe("NBC Bakong EMVCo Dynamic KHQR Generator", () => {
       await prisma.user.deleteMany({ where: { id: user.id } });
     }
   });
+
+  it("classifies HTTP 200 token-expired / unauthorized messages as TOKEN_INVALID instead of NOT_FOUND", async () => {
+    const res1 = await checkBakongTransactionByMd5("00000000000000000000000000000000", {
+      token: "expired-jwt",
+      fetchImpl: (async () =>
+        new Response(
+          JSON.stringify({
+            responseCode: 1,
+            errorCode: 6,
+            responseMessage: "Your token has expired",
+            data: null,
+          }),
+          { status: 200 }
+        )) as unknown as typeof fetch,
+    });
+    expect(res1.paid).toBe(false);
+    if (!res1.paid) {
+      expect(res1.reason).toBe("TOKEN_INVALID");
+    }
+
+    const res2 = await checkBakongTransactionByMd5("00000000000000000000000000000000", {
+      token: "valid-jwt",
+      fetchImpl: (async () =>
+        new Response(
+          JSON.stringify({
+            responseCode: 1,
+            errorCode: 1,
+            responseMessage: "Transaction could not be found.",
+            data: null,
+          }),
+          { status: 200 }
+        )) as unknown as typeof fetch,
+    });
+    expect(res2.paid).toBe(false);
+    if (!res2.paid) {
+      expect(res2.reason).toBe("NOT_FOUND");
+    }
+  });
 });

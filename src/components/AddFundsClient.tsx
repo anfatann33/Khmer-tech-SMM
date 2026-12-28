@@ -71,6 +71,7 @@ export function AddFundsClient({
   locale,
 }: AddFundsClientProps) {
   const router = useRouter();
+  const [currentBalance, setCurrentBalance] = useState(walletBalance);
   const [topUps, setTopUps] = useState<TopUpRow[]>(initialTopUps);
   const [amount, setAmount] = useState("10");
   const [paymentMethod, setPaymentMethod] = useState("KHQR (ABA / ACLEDA / Wing / Bakong)");
@@ -80,9 +81,18 @@ export function AddFundsClient({
   const [secondsLeft, setSecondsLeft] = useState<number>(0);
   const [checkingPayment, setCheckingPayment] = useState(false);
   const [autoCredited, setAutoCredited] = useState(false);
+  const [pollErrorStop, setPollErrorStop] = useState(false);
+  const [checkMessage, setCheckMessage] = useState<{
+    type: "info" | "error";
+    text: string;
+  } | null>(null);
   const [generatingQr, setGeneratingQr] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [banner, setBanner] = useState<{ type: "ok" | "error"; text: string } | null>(null);
+
+  useEffect(() => {
+    setCurrentBalance(walletBalance);
+  }, [walletBalance]);
 
   const bonusPreview = useMemo(() => {
     const parsed = Number.parseFloat(amount);
@@ -92,7 +102,10 @@ export function AddFundsClient({
     return computeDepositBonus(parsed, depositBonusTiers);
   }, [amount, depositBonusTiers]);
 
-  async function checkBakongPayment(topUpId: string) {
+  async function checkBakongPayment(
+    topUpId: string,
+    options?: { manual?: boolean }
+  ): Promise<{ credited: boolean; status?: string; message?: string }> {
     setCheckingPayment(true);
     try {
       const res = await fetch("/api/wallet/khqr/check", {
@@ -101,8 +114,22 @@ export function AddFundsClient({
         body: JSON.stringify({ topUpId }),
       });
       const data = await res.json();
+      if (!res.ok) {
+        const msg = data?.error || "Could not verify payment with Bakong.";
+        setCheckMessage({ type: "error", text: msg });
+        if (options?.manual) {
+          setBanner({ type: "error", text: msg });
+        }
+        return { credited: false, status: "ERROR", message: msg };
+      }
+
       if (data.status === "APPROVED" && data.paid) {
         setAutoCredited(true);
+        setPollErrorStop(false);
+        setCheckMessage(null);
+        if (data.walletBalance) {
+          setCurrentBalance(String(data.walletBalance));
+        }
         setBanner({
           type: "ok",
           text: `Payment confirmed via Bakong! ${formatMoney(
@@ -114,9 +141,29 @@ export function AddFundsClient({
         if (listRes.ok) {
           const listData = await listRes.json();
           setTopUps(listData.topUps);
+          if (listData.walletBalance) {
+            setCurrentBalance(String(listData.walletBalance));
+          }
         }
         router.refresh();
+        return { credited: true, status: "APPROVED" };
       }
+
+      if (data.status === "ERROR" || data.status === "REJECTED") {
+        const msg = data.message || "Bakong verification failed.";
+        setPollErrorStop(true);
+        setCheckMessage({ type: "error", text: msg });
+        setBanner({ type: "error", text: msg });
+        return { credited: false, status: data.status, message: msg };
+      }
+
+      const pendingMsg = data.message || "Waiting for payment...";
+      setCheckMessage({ type: "info", text: pendingMsg });
+      return { credited: false, status: "PENDING", message: pendingMsg };
+    } catch {
+      const msg = "Network error while checking Bakong payment status.";
+      setCheckMessage({ type: "error", text: msg });
+      return { credited: false, status: "ERROR", message: msg };
     } finally {
       setCheckingPayment(false);
     }
@@ -141,7 +188,13 @@ export function AddFundsClient({
 
   // Automatic 5-second Bakong payment polling while QR is active
   useEffect(() => {
-    if (!khqr?.autoVerifyEnabled || !khqr.topUpId || autoCredited || secondsLeft <= 0) {
+    if (
+      !khqr?.autoVerifyEnabled ||
+      !khqr.topUpId ||
+      autoCredited ||
+      pollErrorStop ||
+      secondsLeft <= 0
+    ) {
       return;
     }
     const id = khqr.topUpId;
@@ -150,7 +203,7 @@ export function AddFundsClient({
     }, 5000);
     return () => clearInterval(poll);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [khqr?.topUpId, khqr?.autoVerifyEnabled, autoCredited, secondsLeft > 0]);
+  }, [khqr?.topUpId, khqr?.autoVerifyEnabled, autoCredited, pollErrorStop, secondsLeft > 0]);
 
   const formattedCountdown = `${String(Math.floor(secondsLeft / 60)).padStart(2, "0")}:${String(
     secondsLeft % 60
@@ -158,6 +211,8 @@ export function AddFundsClient({
 
   async function handleGenerateKhqr() {
     setBanner(null);
+    setCheckMessage(null);
+    setPollErrorStop(false);
     setGeneratingQr(true);
     try {
       const res = await fetch("/api/wallet/khqr", {
@@ -187,6 +242,25 @@ export function AddFundsClient({
     setBanner(null);
     setSubmitting(true);
     try {
+      // If a Bakong-tracked KHQR is already active, verify it directly instead of creating a duplicate manual row
+      if (khqr?.autoVerifyEnabled && khqr.topUpId) {
+        if (autoCredited) {
+          setBanner({
+            type: "ok",
+            text: "This KHQR payment was already verified and credited to your wallet.",
+          });
+          return;
+        }
+        const check = await checkBakongPayment(khqr.topUpId, { manual: true });
+        if (!check.credited && check.status === "PENDING") {
+          setBanner({
+            type: "error",
+            text: `Bakong has not confirmed transfer ${khqr.billNumber} yet. Please wait a few seconds after paying or click "Check Now".`,
+          });
+        }
+        return;
+      }
+
       const res = await fetch("/api/wallet/topups", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -204,12 +278,18 @@ export function AddFundsClient({
         return;
       }
       setTopUps((prev) => [data.topUp, ...prev]);
+      if (data.walletBalance) {
+        setCurrentBalance(String(data.walletBalance));
+      }
       setPaymentReference("");
       setNotes("");
       setKhqr(null);
       setBanner({
         type: "ok",
-        text: "Deposit submitted! Your wallet will be credited as soon as Admin confirms your KHQR transfer.",
+        text:
+          data.topUp?.status === "APPROVED"
+            ? "Payment confirmed automatically! Your wallet has been credited."
+            : "Deposit submitted! Your wallet will be credited as soon as Admin confirms your KHQR transfer.",
       });
       router.refresh();
     } finally {
@@ -237,7 +317,7 @@ export function AddFundsClient({
               Current Balance
             </div>
             <div className="text-xl font-extrabold">
-              {formatMoney(walletBalance, currency)}
+              {formatMoney(currentBalance, currency)}
             </div>
           </div>
         </div>
@@ -495,7 +575,10 @@ export function AddFundsClient({
                     <button
                       type="button"
                       disabled={checkingPayment}
-                      onClick={() => checkBakongPayment(khqr.topUpId!)}
+                      onClick={() => {
+                        setPollErrorStop(false);
+                        void checkBakongPayment(khqr.topUpId!, { manual: true });
+                      }}
                       className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-xs font-semibold bg-teal-50 text-teal-800 border border-teal-200 hover:bg-teal-100 cursor-pointer"
                     >
                       <RefreshCw
@@ -510,6 +593,18 @@ export function AddFundsClient({
                   <div className="text-[11px] font-semibold text-teal-700">
                     Auto-verifying with Bakong every 5 seconds — wallet credits automatically once
                     paid.
+                  </div>
+                )}
+
+                {checkMessage && !autoCredited && (
+                  <div
+                    className={`rounded-xl p-2.5 text-[11px] text-left border ${
+                      checkMessage.type === "error"
+                        ? "bg-rose-50 border-rose-200 text-rose-800 font-semibold"
+                        : "bg-slate-50 border-slate-200 text-slate-600"
+                    }`}
+                  >
+                    {checkMessage.text}
                   </div>
                 )}
 

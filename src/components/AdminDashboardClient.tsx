@@ -132,6 +132,7 @@ export interface AdminTopUpRow {
   currency: string;
   paymentMethod: string;
   paymentReference: string;
+  hasKhqrMd5?: boolean;
   notes: string | null;
   status: "PENDING_REVIEW" | "APPROVED" | "REJECTED";
   createdAt: string;
@@ -176,6 +177,7 @@ interface AdminDashboardClientProps {
     smmLargeApiUrl: string;
     hasSmmLargeKey: boolean;
     hasLegacySmmFollowsKey: boolean;
+    hasBakongToken?: boolean;
     liveModeReady: boolean;
   };
   locale: Locale;
@@ -660,6 +662,58 @@ export function AdminDashboardClient({
           setTopUps(listData.topUps);
         }
         await reloadOrdersAndAudit();
+      }
+    } finally {
+      setBusyKey(null);
+    }
+  }
+
+  async function handleVerifyTopUpViaBakong(topUpId: string) {
+    setBusyKey(`verify-bakong:${topUpId}`);
+    setBanner(null);
+    try {
+      const res = await fetch(`/api/admin/topups/${topUpId}/verify-bakong`, {
+        method: "POST",
+      });
+      const data = await res.json();
+      if (data.status === "APPROVED" && data.paid) {
+        setBanner({
+          type: "ok",
+          text: `Bakong verified & credited $${data.creditedAmount} ${data.currency || "USD"} automatically!`,
+        });
+        const listRes = await fetch("/api/admin/topups");
+        if (listRes.ok) {
+          const listData = await listRes.json();
+          setTopUps(listData.topUps);
+        }
+        await reloadOrdersAndAudit();
+      } else {
+        setBanner({
+          type: data.status === "PENDING" ? "ok" : "error",
+          text: data.message || "Bakong has not confirmed this payment yet.",
+        });
+      }
+    } finally {
+      setBusyKey(null);
+    }
+  }
+
+  async function handleTestBakong() {
+    setBusyKey("test-bakong");
+    setBanner(null);
+    try {
+      const res = await fetch("/api/admin/bakong/test", { method: "POST" });
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        setBanner({
+          type: "error",
+          text: data.error || "Bakong Open API check failed.",
+        });
+      } else {
+        setBanner({
+          type: "ok",
+          text: data.message || "Bakong Open API OK!",
+        });
       }
     } finally {
       setBusyKey(null);
@@ -1510,7 +1564,17 @@ export function AdminDashboardClient({
                   {tp.notes && <div className="text-xs text-slate-500">Note: {tp.notes}</div>}
                 </div>
                 {tp.status === "PENDING_REVIEW" && (
-                  <div className="flex gap-2 shrink-0">
+                  <div className="flex flex-wrap gap-2 shrink-0">
+                    {tp.hasKhqrMd5 && (
+                      <button
+                        type="button"
+                        disabled={busyKey !== null}
+                        onClick={() => handleVerifyTopUpViaBakong(tp.id)}
+                        className="px-3.5 py-2 rounded-xl border border-teal-300 bg-teal-50 hover:bg-teal-100 text-teal-900 text-xs font-semibold cursor-pointer"
+                      >
+                        {busyKey === `verify-bakong:${tp.id}` ? "Checking..." : "Check Bakong"}
+                      </button>
+                    )}
                     <button
                       type="button"
                       disabled={busyKey !== null}
@@ -2100,7 +2164,22 @@ export function AdminDashboardClient({
                   {providerConfig.hasLegacySmmFollowsKey ? "Configured" : "Not Set (Cached Status)"}
                 </dd>
               </div>
+              <div className="flex justify-between items-center pt-1">
+                <dt className="text-slate-500">BAKONG_API_TOKEN (KHQR Auto)</dt>
+                <dd className="font-bold text-slate-900">
+                  {providerConfig.hasBakongToken ? "Configured" : "Not Set"}
+                </dd>
+              </div>
             </dl>
+
+            <button
+              type="button"
+              disabled={busyKey !== null}
+              onClick={handleTestBakong}
+              className="w-full py-2 rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-950 text-xs font-bold cursor-pointer"
+            >
+              {busyKey === "test-bakong" ? "Checking Bakong API..." : "Test Bakong KHQR Auto-Verify"}
+            </button>
 
             {/* SMMLarge Card */}
             <div className="p-3.5 rounded-xl border border-indigo-200 bg-indigo-50/40 space-y-2.5">

@@ -5,6 +5,7 @@ import {
   getConfiguredSmmMode,
   getSmmGenApiUrl,
   getSmmLargeApiUrl,
+  hasBakongApiToken,
   hasSmmFollowsApiKey,
   hasSmmGenApiKey,
   hasSmmLargeApiKey,
@@ -204,6 +205,7 @@ export default async function AdminPage() {
         currency: tp.currency,
         paymentMethod: tp.paymentMethod,
         paymentReference: tp.paymentReference,
+        hasKhqrMd5: Boolean(tp.khqrMd5),
         notes: tp.notes,
         status: tp.status,
         createdAt: tp.createdAt.toISOString(),
@@ -239,6 +241,7 @@ export default async function AdminPage() {
         smmLargeApiUrl: getSmmLargeApiUrl(),
         hasSmmLargeKey: hasSmmLargeApiKey(),
         hasLegacySmmFollowsKey: hasSmmFollowsApiKey(),
+        hasBakongToken: hasBakongApiToken(),
         liveModeReady: isLiveModeReady(settings.activeProvider),
       }}
       locale={locale}

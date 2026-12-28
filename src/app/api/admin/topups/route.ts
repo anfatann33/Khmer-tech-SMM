@@ -31,6 +31,7 @@ export async function GET() {
       currency: t.currency,
       paymentMethod: t.paymentMethod,
       paymentReference: t.paymentReference,
+      hasKhqrMd5: Boolean(t.khqrMd5),
       notes: t.notes,
       status: t.status,
       createdAt: t.createdAt.toISOString(),

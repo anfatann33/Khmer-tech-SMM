@@ -3,6 +3,8 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getSessionUser } from "@/lib/auth";
+import { hasBakongApiToken } from "@/lib/env";
+import { verifyAndCreditKhqrTopUp } from "@/lib/bakong-verify";
 import { computeDepositBonus, normalizeDepositBonusTiers } from "@/lib/deposit-bonus";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
 
@@ -122,8 +124,20 @@ export async function POST(request: Request) {
     },
   });
 
+  let finalStatus = created.status;
+  let walletBalance: string | undefined;
+
+  if (parsed.data.khqrMd5 && hasBakongApiToken()) {
+    const verify = await verifyAndCreditKhqrTopUp(created.id, user.id);
+    if (verify.status === "APPROVED" && verify.paid) {
+      finalStatus = "APPROVED";
+      walletBalance = verify.walletBalance;
+    }
+  }
+
   return NextResponse.json(
     {
+      walletBalance,
       topUp: {
         id: created.id,
         amount: created.amount.toString(),
@@ -134,7 +148,7 @@ export async function POST(request: Request) {
         paymentMethod: created.paymentMethod,
         paymentReference: created.paymentReference,
         notes: created.notes,
-        status: created.status,
+        status: finalStatus,
         createdAt: created.createdAt.toISOString(),
       },
     },

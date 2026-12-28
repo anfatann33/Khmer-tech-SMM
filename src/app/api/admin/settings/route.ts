@@ -7,6 +7,7 @@ import {
   getConfiguredSmmMode,
   getSmmGenApiUrl,
   getSmmLargeApiUrl,
+  hasBakongApiToken,
   hasSmmFollowsApiKey,
   hasSmmGenApiKey,
   hasSmmLargeApiKey,
@@ -90,6 +91,7 @@ export async function GET() {
       smmLargeApiUrl: getSmmLargeApiUrl(),
       hasSmmLargeKey: hasSmmLargeApiKey(),
       hasLegacySmmFollowsKey: hasSmmFollowsApiKey(),
+      hasBakongToken: hasBakongApiToken(),
       liveModeReady: isLiveModeReady(settings.activeProvider),
     },
   });

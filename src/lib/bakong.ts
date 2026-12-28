@@ -107,10 +107,34 @@ export async function checkBakongTransactionByMd5(
       };
     }
 
+    const rawMsg = parsed.responseMessage || "";
+    const lowerMsg = rawMsg.toLowerCase();
+    if (
+      lowerMsg.includes("token") ||
+      lowerMsg.includes("unauthorized") ||
+      lowerMsg.includes("expired")
+    ) {
+      return {
+        paid: false,
+        reason: "TOKEN_INVALID",
+        message: sanitizeMessage(
+          `Bakong Open API rejected BAKONG_API_TOKEN (${rawMsg}). Please renew your token at api-bakong.nbc.gov.kh.`
+        ),
+      };
+    }
+
+    if (rawMsg && !lowerMsg.includes("not found") && !lowerMsg.includes("could not be found")) {
+      return {
+        paid: false,
+        reason: "ERROR",
+        message: sanitizeMessage(`Bakong API error: ${rawMsg}`),
+      };
+    }
+
     return {
       paid: false,
       reason: "NOT_FOUND",
-      message: sanitizeMessage(parsed.responseMessage || "Transaction not found yet."),
+      message: sanitizeMessage(rawMsg || "Transaction not found yet."),
     };
   } catch (err) {
     return {
