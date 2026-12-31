@@ -251,6 +251,7 @@ export function AdminDashboardClient({
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [banner, setBanner] = useState<{ type: "ok" | "error"; text: string } | null>(null);
   const [attachIds, setAttachIds] = useState<Record<string, string>>({});
+  const [selectedServiceIds, setSelectedServiceIds] = useState<Record<string, boolean>>({});
   const [serviceDrafts, setServiceDrafts] = useState<
     Record<string, { customName: string; customRetailPrice: string; isActive: boolean }>
   >(() =>
@@ -324,6 +325,19 @@ export function AdminDashboardClient({
     (safeServicePage - 1) * SERVICES_PER_PAGE,
     safeServicePage * SERVICES_PER_PAGE
   );
+
+  const dirtyServices = services.filter((s) => {
+    const draft = serviceDrafts[s.id];
+    if (!draft) return false;
+    return (
+      draft.customName.trim() !== (s.customName ?? "").trim() ||
+      (draft.customRetailPrice.trim() || "") !== (s.customRetailPrice ?? "") ||
+      draft.isActive !== s.isActive
+    );
+  });
+  const selectedIdsList = Object.keys(selectedServiceIds).filter((id) => selectedServiceIds[id]);
+  const allPagedSelected =
+    pagedServices.length > 0 && pagedServices.every((s) => Boolean(selectedServiceIds[s.id]));
 
   async function reloadOrdersAndAudit() {
     const [ordRes, logRes, salesRes] = await Promise.all([
@@ -612,6 +626,87 @@ export function AdminDashboardClient({
     } finally {
       setBusyKey(null);
     }
+  }
+
+  async function handleBulkSaveChanges() {
+    if (dirtyServices.length === 0) return;
+    setBusyKey("bulk-save");
+    setBanner(null);
+    try {
+      const items = dirtyServices.slice(0, 200).map((s) => {
+        const draft = serviceDrafts[s.id]!;
+        return {
+          id: s.id,
+          customName: draft.customName.trim() || null,
+          customRetailPrice:
+            draft.customRetailPrice.trim() === "" ? null : draft.customRetailPrice.trim(),
+          isActive: draft.isActive,
+        };
+      });
+      const res = await fetch("/api/admin/services/bulk", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ items }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setBanner({ type: "error", text: data.error || "Bulk save failed." });
+      } else {
+        setBanner({
+          type: "ok",
+          text: `Saved changes for ${data.updatedCount} service(s) in one batch!`,
+        });
+        await reloadServices();
+        await reloadOrdersAndAudit();
+      }
+    } finally {
+      setBusyKey(null);
+    }
+  }
+
+  async function handleBulkPublishSelected(isActive: boolean) {
+    if (selectedIdsList.length === 0) return;
+    setBusyKey(isActive ? "bulk-sel-pub" : "bulk-sel-unpub");
+    setBanner(null);
+    try {
+      const res = await fetch("/api/admin/services/bulk", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          serviceIds: selectedIdsList.slice(0, 500),
+          isActive,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setBanner({ type: "error", text: data.error || "Selected update failed." });
+      } else {
+        setBanner({
+          type: "ok",
+          text: `${isActive ? "Published" : "Unpublished"} ${data.updatedCount} selected service(s).`,
+        });
+        setSelectedServiceIds({});
+        await reloadServices();
+        await reloadOrdersAndAudit();
+      }
+    } finally {
+      setBusyKey(null);
+    }
+  }
+
+  function handleDiscardServiceEdits() {
+    setServiceDrafts(
+      Object.fromEntries(
+        services.map((s) => [
+          s.id,
+          {
+            customName: s.customName ?? "",
+            customRetailPrice: s.customRetailPrice ?? "",
+            isActive: s.isActive,
+          },
+        ])
+      )
+    );
   }
 
   async function handleSaveSettings(e: React.FormEvent) {
@@ -1811,11 +1906,100 @@ export function AdminDashboardClient({
             </div>
           </div>
 
+          {(selectedIdsList.length > 0 || dirtyServices.length > 0) && (
+            <div className="sticky top-2 z-20 rounded-xl border border-teal-300 bg-teal-50/95 backdrop-blur-xs px-4 py-2.5 shadow-sm flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                {selectedIdsList.length > 0 && (
+                  <>
+                    <span className="font-bold text-slate-900">
+                      {selectedIdsList.length} selected
+                    </span>
+                    <button
+                      type="button"
+                      disabled={busyKey !== null}
+                      onClick={() => handleBulkPublishSelected(true)}
+                      className="px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-semibold cursor-pointer"
+                    >
+                      {busyKey === "bulk-sel-pub"
+                        ? "Publishing..."
+                        : `Publish Selected (${selectedIdsList.length})`}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busyKey !== null}
+                      onClick={() => handleBulkPublishSelected(false)}
+                      className="px-3 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-50 text-slate-800 font-semibold cursor-pointer"
+                    >
+                      {busyKey === "bulk-sel-unpub"
+                        ? "Updating..."
+                        : `Unpublish Selected (${selectedIdsList.length})`}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedServiceIds({})}
+                      className="px-2.5 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 font-medium cursor-pointer"
+                    >
+                      Clear Selection
+                    </button>
+                  </>
+                )}
+              </div>
+              {dirtyServices.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <span className="font-bold text-amber-800">
+                    {dirtyServices.length} unsaved edit(s)
+                  </span>
+                  <button
+                    type="button"
+                    disabled={busyKey !== null}
+                    onClick={handleBulkSaveChanges}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-bold cursor-pointer"
+                  >
+                    <Save className="w-3.5 h-3.5" />
+                    {busyKey === "bulk-save"
+                      ? "Saving..."
+                      : `Bulk Save Changes (${dirtyServices.length})`}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busyKey !== null}
+                    onClick={handleDiscardServiceEdits}
+                    className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-medium cursor-pointer"
+                  >
+                    Discard
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
           <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs">
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 uppercase">
                   <tr>
+                    <th className="px-3 py-3 w-10">
+                      <input
+                        type="checkbox"
+                        title="Select all on this page"
+                        checked={allPagedSelected}
+                        onChange={(e) => {
+                          const checked = e.target.checked;
+                          setSelectedServiceIds((prev) => {
+                            const next = { ...prev };
+                            for (const svc of pagedServices) {
+                              if (checked) {
+                                next[svc.id] = true;
+                              } else {
+                                delete next[svc.id];
+                              }
+                            }
+                            return next;
+                          });
+                        }}
+                        className="w-4 h-4 accent-indigo-600 cursor-pointer"
+                      />
+                    </th>
                     <th className="px-4 py-3">Provider / ID</th>
                     <th className="px-4 py-3">Provider & Custom Name</th>
                     <th className="px-4 py-3">{t.admin.wholesaleRate}</th>
@@ -1832,10 +2016,43 @@ export function AdminDashboardClient({
                       customRetailPrice: s.customRetailPrice ?? "",
                       isActive: s.isActive,
                     };
+                    const isDirty =
+                      draft.customName.trim() !== (s.customName ?? "").trim() ||
+                      (draft.customRetailPrice.trim() || "") !== (s.customRetailPrice ?? "") ||
+                      draft.isActive !== s.isActive;
+                    const isSelected = Boolean(selectedServiceIds[s.id]);
                     const isLegacyLocked =
                       settings.activeProvider !== "SMMFOLLOWS" && s.provider === "SMMFOLLOWS";
                     return (
-                      <tr key={s.id} className="hover:bg-slate-50/70">
+                      <tr
+                        key={s.id}
+                        className={
+                          isDirty
+                            ? "bg-amber-50/50 hover:bg-amber-50/80"
+                            : isSelected
+                              ? "bg-indigo-50/40 hover:bg-indigo-50/70"
+                              : "hover:bg-slate-50/70"
+                        }
+                      >
+                        <td className="px-3 py-3 align-top">
+                          <input
+                            type="checkbox"
+                            checked={isSelected}
+                            onChange={(e) => {
+                              const checked = e.target.checked;
+                              setSelectedServiceIds((prev) => {
+                                const next = { ...prev };
+                                if (checked) {
+                                  next[s.id] = true;
+                                } else {
+                                  delete next[s.id];
+                                }
+                                return next;
+                              });
+                            }}
+                            className="w-4 h-4 accent-indigo-600 cursor-pointer"
+                          />
+                        </td>
                         <td className="px-4 py-3 align-top space-y-1">
                           <div>
                             <ProviderBadge provider={s.provider} />
