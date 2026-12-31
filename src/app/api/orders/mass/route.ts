@@ -4,7 +4,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getSessionUser } from "@/lib/auth";
-import { getConfiguredSmmMode } from "@/lib/env";
+import { getConfiguredSmmMode, getStorefrontProviders } from "@/lib/env";
 import { computeOrderTotal, computeRetailUnitPrice } from "@/lib/pricing";
 import { submitOrderToProvider } from "@/lib/fulfillment";
 import { checkRateLimit, getClientIp } from "@/lib/rate-limit";
@@ -75,15 +75,20 @@ export async function POST(request: Request) {
 
   const activeServices = await prisma.service.findMany({
     where: {
-      provider: settings.activeProvider,
+      provider: { in: getStorefrontProviders(settings.activeProvider) },
       isActive: true,
       isProviderAvailable: true,
       isTypeSupported: true,
     },
   });
 
+  const sortedForMap = [...activeServices].sort((a, b) => {
+    const aPrimary = a.provider === settings.activeProvider ? 1 : 0;
+    const bPrimary = b.provider === settings.activeProvider ? 1 : 0;
+    return aPrimary - bPrimary;
+  });
   const serviceByNumber = new Map(
-    activeServices.map((s) => [s.providerServiceId, s])
+    sortedForMap.map((s) => [s.providerServiceId, s])
   );
 
   const prepared: Array<{

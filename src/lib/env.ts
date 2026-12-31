@@ -119,6 +119,25 @@ export function isLiveModeReady(provider: SmmProvider = "SMMGEN"): boolean {
 }
 
 /**
+ * Returns the suppliers whose published services are active on the customer storefront.
+ * Legacy SMMFollows stays retired once SMMGen or SMMLarge is enabled, while both
+ * SMMGen and SMMLarge can run side-by-side on the website simultaneously.
+ */
+export function getStorefrontProviders(activeProvider: SmmProvider): SmmProvider[] {
+  if (activeProvider === "SMMFOLLOWS") {
+    return ["SMMFOLLOWS"];
+  }
+  return ["SMMGEN", "SMMLARGE"];
+}
+
+export function isStorefrontProviderEnabled(
+  provider: SmmProvider,
+  activeProvider: SmmProvider
+): boolean {
+  return getStorefrontProviders(activeProvider).includes(provider);
+}
+
+/**
  * Redacts all configured supplier API keys and common secret patterns from any string
  * before logging, storing in DB, or returning in API errors.
  */

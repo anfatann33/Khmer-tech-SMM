@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { getSessionUser } from "@/lib/auth";
+import { getStorefrontProviders } from "@/lib/env";
 import { getServerI18n } from "@/lib/i18n/server";
 import { serializePublicService } from "@/lib/serializers";
 import { MassOrderClient } from "@/components/MassOrderClient";
@@ -28,7 +29,7 @@ export default async function MassOrderPage() {
 
   const services = await prisma.service.findMany({
     where: {
-      provider: settings.activeProvider,
+      provider: { in: getStorefrontProviders(settings.activeProvider) },
       isActive: true,
       isProviderAvailable: true,
       isTypeSupported: true,
@@ -36,9 +37,16 @@ export default async function MassOrderPage() {
     orderBy: [{ providerServiceId: "asc" }],
   });
 
+  // Ensure primary activeProvider appears last so MassOrderClient's Map prefers it if both share an ID
+  const sortedForMass = [...services].sort((a, b) => {
+    const aPrimary = a.provider === settings.activeProvider ? 1 : 0;
+    const bPrimary = b.provider === settings.activeProvider ? 1 : 0;
+    return aPrimary - bPrimary;
+  });
+
   return (
     <MassOrderClient
-      services={services.map((s) => serializePublicService(s, settings))}
+      services={sortedForMass.map((s) => serializePublicService(s, settings))}
       walletBalance={dbUser.walletBalance.toString()}
       currency={settings.currency}
       locale={locale}

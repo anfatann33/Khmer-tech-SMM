@@ -2,6 +2,7 @@ import Link from "next/link";
 import { ShieldCheck, Clock, Globe2, ArrowDown, Users, Layers, CheckCircle2 } from "lucide-react";
 import { prisma } from "@/lib/prisma";
 import { getSessionUser } from "@/lib/auth";
+import { getStorefrontProviders } from "@/lib/env";
 import { getServerI18n } from "@/lib/i18n/server";
 import { serializePublicService } from "@/lib/serializers";
 import { maybeAutoSyncCatalog } from "@/lib/auto-sync";
@@ -33,7 +34,7 @@ export default async function HomePage() {
 
   const services = await prisma.service.findMany({
     where: {
-      provider: settings.activeProvider,
+      provider: { in: getStorefrontProviders(settings.activeProvider) },
       isActive: true,
       isProviderAvailable: true,
       isTypeSupported: true,

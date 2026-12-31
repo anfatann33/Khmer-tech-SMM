@@ -240,10 +240,11 @@ export interface ActivateSmmGenSummary {
 }
 
 /**
- * Switches the store's active checkout supplier (`SMMGEN` or `SMMLARGE`):
+ * Sets the store's primary supplier (`SMMGEN` or `SMMLARGE`) while keeping both
+ * SMMGen and SMMLarge services eligible to run simultaneously on the storefront:
  * 1. Updates StoreSettings.activeProvider = targetProvider
- * 2. Takes other suppliers' services out of new checkout (isActive = false)
- * 3. Flags any pending, unsubmitted orders from inactive suppliers for admin review
+ * 2. Retires legacy SMMFollows services from new checkout (isActive = false)
+ * 3. Flags any pending, unsubmitted legacy SMMFollows orders for admin review
  */
 export async function activateStoreProvider(
   targetProvider: "SMMGEN" | "SMMLARGE"
@@ -268,7 +269,7 @@ export async function activateStoreProvider(
       }),
       prisma.service.updateMany({
         where: {
-          provider: { not: targetProvider },
+          provider: "SMMFOLLOWS",
           isActive: true,
         },
         data: {
@@ -277,7 +278,7 @@ export async function activateStoreProvider(
       }),
       prisma.order.updateMany({
         where: {
-          provider: { not: targetProvider },
+          provider: "SMMFOLLOWS",
           providerOrderId: null,
           paymentStatus: { notIn: ["REJECTED", "REFUNDED"] },
           fulfillmentStatus: {
@@ -287,7 +288,7 @@ export async function activateStoreProvider(
         data: {
           fulfillmentStatus: "NEEDS_REVIEW",
           needsAdminReview: true,
-          reviewReason: `Order belongs to another supplier and was not submitted before activating ${targetLabel}. Review and refund or recreate under an ${targetLabel} service — never auto-submit to ${targetLabel}.`,
+          reviewReason: `Legacy SMMFollows order was not submitted before activating ${targetLabel}. Review and refund or recreate under an active service — never auto-submit to ${targetLabel}.`,
         },
       }),
       prisma.service.count({

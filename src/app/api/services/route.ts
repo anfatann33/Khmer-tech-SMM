@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { getStorefrontProviders } from "@/lib/env";
 import { serializePublicService } from "@/lib/serializers";
 import { maybeAutoSyncCatalog } from "@/lib/auto-sync";
 
@@ -18,7 +19,7 @@ export async function GET(request: Request) {
 
   const services = await prisma.service.findMany({
     where: {
-      provider: settings.activeProvider,
+      provider: { in: getStorefrontProviders(settings.activeProvider) },
       isActive: true,
       isProviderAvailable: true,
       isTypeSupported: true,

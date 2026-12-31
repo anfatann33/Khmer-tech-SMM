@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import { LiveSmmFollowsClient, LiveSmmLargeClient } from "@/lib/smmfollows/client";
+import { getStorefrontProviders, isStorefrontProviderEnabled } from "@/lib/env";
 import { SmmProviderError } from "@/lib/smmfollows/types";
 import {
   computeOrderTotal,
@@ -289,5 +290,16 @@ describe("LiveSmmLargeClient API Integration (Mocked)", () => {
     } finally {
       delete process.env.SMMLARGE_API_KEY;
     }
+  });
+
+  it("enables both SMMGen and SMMLarge simultaneously on the storefront while isolating legacy SMMFollows", () => {
+    expect(getStorefrontProviders("SMMGEN")).toEqual(["SMMGEN", "SMMLARGE"]);
+    expect(getStorefrontProviders("SMMLARGE")).toEqual(["SMMGEN", "SMMLARGE"]);
+    expect(getStorefrontProviders("SMMFOLLOWS")).toEqual(["SMMFOLLOWS"]);
+
+    expect(isStorefrontProviderEnabled("SMMGEN", "SMMLARGE")).toBe(true);
+    expect(isStorefrontProviderEnabled("SMMLARGE", "SMMGEN")).toBe(true);
+    expect(isStorefrontProviderEnabled("SMMFOLLOWS", "SMMGEN")).toBe(false);
+    expect(isStorefrontProviderEnabled("SMMFOLLOWS", "SMMLARGE")).toBe(false);
   });
 });

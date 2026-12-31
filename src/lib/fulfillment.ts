@@ -2,7 +2,12 @@ import crypto from "node:crypto";
 import Decimal from "decimal.js";
 import type { FulfillmentStatus, Order, ProviderMode, SmmProvider } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { hasProviderApiKey, safeLog, sanitizeMessage } from "@/lib/env";
+import {
+  hasProviderApiKey,
+  isStorefrontProviderEnabled,
+  safeLog,
+  sanitizeMessage,
+} from "@/lib/env";
 import { getSmmProviderClient } from "@/lib/smmfollows/client";
 import {
   SmmProviderError,
@@ -90,10 +95,10 @@ export async function submitOrderToProvider(
     prisma.storeSettings.findUnique({ where: { id: "default" } }),
   ]);
 
-  // Safety guard: never auto-submit an unsubmitted order whose supplier is no longer active
+  // Safety guard: never auto-submit an unsubmitted order whose supplier is disabled (e.g. legacy SMMFollows)
   if (
     settings?.activeProvider &&
-    preCheck.provider !== settings.activeProvider &&
+    !isStorefrontProviderEnabled(preCheck.provider, settings.activeProvider) &&
     !clientOverride
   ) {
     const flagged = await prisma.order.update({

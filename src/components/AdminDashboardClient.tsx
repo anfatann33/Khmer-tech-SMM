@@ -277,7 +277,9 @@ export function AdminDashboardClient({
   ).length;
   const activeServiceCount = services.filter(
     (s) =>
-      s.provider === settings.activeProvider &&
+      (settings.activeProvider === "SMMFOLLOWS"
+        ? s.provider === "SMMFOLLOWS"
+        : s.provider === "SMMGEN" || s.provider === "SMMLARGE") &&
       s.isActive &&
       s.isProviderAvailable &&
       s.isTypeSupported
@@ -287,6 +289,9 @@ export function AdminDashboardClient({
     (s) => s.provider === "SMMGEN" && s.isActive && s.isProviderAvailable && s.isTypeSupported
   ).length;
   const smmlargeTotalCount = services.filter((s) => s.provider === "SMMLARGE").length;
+  const smmlargePublishedCount = services.filter(
+    (s) => s.provider === "SMMLARGE" && s.isActive && s.isProviderAvailable && s.isTypeSupported
+  ).length;
   const smmfollowsTotalCount = services.filter((s) => s.provider === "SMMFOLLOWS").length;
 
   const filteredOrders = orders.filter((o) => {
@@ -512,7 +517,7 @@ export function AdminDashboardClient({
         }));
         setBanner({
           type: "ok",
-          text: `${label} is now active for new orders! Deactivated ${s.deactivatedOtherServices} other supplier service(s), flagged ${s.flaggedOtherOrders} unsubmitted order(s) for review. Published ${label} services: ${s.activeProviderServices}.`,
+          text: `${label} set as primary supplier! Published services from both SMMGen and SMMLarge remain live on your website simultaneously (${s.activeProviderServices} published ${label} services). Retired ${s.deactivatedOtherServices} legacy SMMFollows service(s).`,
         });
         await reloadServices();
         await reloadOrdersAndAudit();
@@ -964,13 +969,16 @@ export function AdminDashboardClient({
 
         <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs">
           <div className="text-xs font-semibold text-slate-500">
-            Active {settings.activeProvider === "SMMGEN" ? "SMMGen" : "SMMFollows"} Services
+            {settings.activeProvider === "SMMFOLLOWS"
+              ? "Active SMMFollows Services"
+              : "Live Storefront Services"}
           </div>
           <div className="mt-2 text-2xl font-extrabold text-teal-700">
             {activeServiceCount}
           </div>
           <div className="text-[11px] text-slate-500 mt-1">
-            SMMGen catalog: {smmgenPublishedCount} / {smmgenTotalCount} published
+            SMMGen: {smmgenPublishedCount}/{smmgenTotalCount} · SMMLarge: {smmlargePublishedCount}/
+            {smmlargeTotalCount}
           </div>
         </div>
       </div>
@@ -1441,7 +1449,9 @@ export function AdminDashboardClient({
                         >
                           Attach Supplier ID
                         </button>
-                        {o.provider === settings.activeProvider && (
+                        {(o.provider === settings.activeProvider ||
+                          (settings.activeProvider !== "SMMFOLLOWS" &&
+                            (o.provider === "SMMGEN" || o.provider === "SMMLARGE"))) && (
                           <button
                             type="button"
                             disabled={busyKey !== null}
@@ -1785,7 +1795,7 @@ export function AdminDashboardClient({
                       isActive: s.isActive,
                     };
                     const isLegacyLocked =
-                      settings.activeProvider === "SMMGEN" && s.provider === "SMMFOLLOWS";
+                      settings.activeProvider !== "SMMFOLLOWS" && s.provider === "SMMFOLLOWS";
                     return (
                       <tr key={s.id} className="hover:bg-slate-50/70">
                         <td className="px-4 py-3 align-top space-y-1">
@@ -2145,7 +2155,15 @@ export function AdminDashboardClient({
             <h2 className="text-lg font-extrabold text-slate-900">Supplier API Connections</h2>
             <dl className="space-y-2 text-xs">
               <div className="flex justify-between">
-                <dt className="text-slate-500">Active Checkout Supplier</dt>
+                <dt className="text-slate-500">Storefront Mode</dt>
+                <dd className="font-bold text-emerald-700">
+                  {settings.activeProvider === "SMMFOLLOWS"
+                    ? "Legacy SMMFollows"
+                    : "SMMGen + SMMLarge (Both Live)"}
+                </dd>
+              </div>
+              <div className="flex justify-between">
+                <dt className="text-slate-500">Primary Supplier (ID priority)</dt>
                 <dd className="font-bold text-slate-900">{settings.activeProvider}</dd>
               </div>
               <div className="flex justify-between">
@@ -2185,11 +2203,18 @@ export function AdminDashboardClient({
             <div className="p-3.5 rounded-xl border border-indigo-200 bg-indigo-50/40 space-y-2.5">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-extrabold text-indigo-950">SMMLarge</span>
-                {settings.activeProvider === "SMMLARGE" && (
-                  <span className="px-2 py-0.5 rounded bg-indigo-600 text-white text-[10px] font-bold">
-                    ACTIVE
-                  </span>
-                )}
+                <div className="flex items-center gap-1">
+                  {settings.activeProvider !== "SMMFOLLOWS" && (
+                    <span className="px-2 py-0.5 rounded bg-emerald-600 text-white text-[10px] font-bold">
+                      LIVE
+                    </span>
+                  )}
+                  {settings.activeProvider === "SMMLARGE" && (
+                    <span className="px-2 py-0.5 rounded bg-indigo-600 text-white text-[10px] font-bold">
+                      PRIMARY
+                    </span>
+                  )}
+                </div>
               </div>
               <dl className="space-y-1 text-[11px]">
                 <div className="flex justify-between gap-2">
@@ -2238,7 +2263,7 @@ export function AdminDashboardClient({
                   onClick={() => handleActivateProvider("SMMLARGE")}
                   className="w-full py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-bold cursor-pointer"
                 >
-                  {busyKey === "activate:SMMLARGE" ? "Switching..." : "Switch Checkout to SMMLarge"}
+                  {busyKey === "activate:SMMLARGE" ? "Updating..." : "Set SMMLarge as Primary"}
                 </button>
               )}
             </div>
@@ -2247,11 +2272,18 @@ export function AdminDashboardClient({
             <div className="p-3.5 rounded-xl border border-teal-200 bg-teal-50/40 space-y-2.5">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-extrabold text-teal-950">SMMGen</span>
-                {settings.activeProvider === "SMMGEN" && (
-                  <span className="px-2 py-0.5 rounded bg-teal-700 text-white text-[10px] font-bold">
-                    ACTIVE
-                  </span>
-                )}
+                <div className="flex items-center gap-1">
+                  {settings.activeProvider !== "SMMFOLLOWS" && (
+                    <span className="px-2 py-0.5 rounded bg-emerald-600 text-white text-[10px] font-bold">
+                      LIVE
+                    </span>
+                  )}
+                  {settings.activeProvider === "SMMGEN" && (
+                    <span className="px-2 py-0.5 rounded bg-teal-700 text-white text-[10px] font-bold">
+                      PRIMARY
+                    </span>
+                  )}
+                </div>
               </div>
               <dl className="space-y-1 text-[11px]">
                 <div className="flex justify-between gap-2">
@@ -2300,7 +2332,7 @@ export function AdminDashboardClient({
                   onClick={() => handleActivateProvider("SMMGEN")}
                   className="w-full py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-bold cursor-pointer"
                 >
-                  {busyKey === "activate:SMMGEN" ? "Switching..." : "Switch Checkout to SMMGen"}
+                  {busyKey === "activate:SMMGEN" ? "Updating..." : "Set SMMGen as Primary"}
                 </button>
               )}
             </div>

@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { getSessionUser } from "@/lib/auth";
+import { getStorefrontProviders, isStorefrontProviderEnabled } from "@/lib/env";
 import { getServerI18n } from "@/lib/i18n/server";
 import { serializePublicService } from "@/lib/serializers";
 import { CheckoutClient } from "@/components/CheckoutClient";
@@ -21,21 +22,28 @@ export default async function CheckoutPage(props: {
     }),
   ]);
 
+  const allowedProviders = getStorefrontProviders(settings.activeProvider);
   const numericId = /^\d+$/.test(serviceId) ? Number.parseInt(serviceId, 10) : null;
-  const service = numericId
-    ? await prisma.service.findUnique({
-        where: {
-          provider_providerServiceId: {
-            provider: settings.activeProvider,
-            providerServiceId: numericId,
-          },
-        },
-      })
-    : await prisma.service.findUnique({ where: { id: serviceId } });
+  let service = null;
+  if (numericId !== null) {
+    const candidates = await prisma.service.findMany({
+      where: {
+        provider: { in: allowedProviders },
+        providerServiceId: numericId,
+        isActive: true,
+        isProviderAvailable: true,
+        isTypeSupported: true,
+      },
+    });
+    service =
+      candidates.find((c) => c.provider === settings.activeProvider) ?? candidates[0] ?? null;
+  } else {
+    service = await prisma.service.findUnique({ where: { id: serviceId } });
+  }
 
   if (
     !service ||
-    service.provider !== settings.activeProvider ||
+    !isStorefrontProviderEnabled(service.provider, settings.activeProvider) ||
     !service.isActive ||
     !service.isProviderAvailable ||
     !service.isTypeSupported

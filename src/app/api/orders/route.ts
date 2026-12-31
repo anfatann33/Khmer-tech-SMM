@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getSessionUser } from "@/lib/auth";
-import { getConfiguredSmmMode } from "@/lib/env";
+import { getConfiguredSmmMode, isStorefrontProviderEnabled } from "@/lib/env";
 import {
   computeOrderTotal,
   computeRetailUnitPrice,
@@ -121,7 +121,7 @@ export async function POST(request: Request) {
 
   if (
     !service ||
-    service.provider !== settings.activeProvider ||
+    !isStorefrontProviderEnabled(service.provider, settings.activeProvider) ||
     !service.isActive ||
     !service.isProviderAvailable ||
     !service.isTypeSupported

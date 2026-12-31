@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { getSessionUser } from "@/lib/auth";
+import { getStorefrontProviders } from "@/lib/env";
 import { getServerI18n } from "@/lib/i18n/server";
 import { serializePublicService } from "@/lib/serializers";
 import { ensureRecommendedServicesApplied } from "@/lib/recommended-services";
@@ -31,7 +32,7 @@ export default async function NewOrderPage() {
 
   const services = await prisma.service.findMany({
     where: {
-      provider: settings.activeProvider,
+      provider: { in: getStorefrontProviders(settings.activeProvider) },
       isActive: true,
       isProviderAvailable: true,
       isTypeSupported: true,
